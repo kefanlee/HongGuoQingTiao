@@ -70,10 +70,10 @@
 
     <string name="section_feedback">问题反馈</string>
     <string name="a11y_rebind_failed_hint">无障碍已开启但服务没生效：自动重绑没成功，请点「无障碍」按钮，把开关关掉再打开一次</string>
-    <string name="update_source">由 kefanlee 在 GitHub 发布，安装前由你确认。</string>
+    <string name="update_source">打开时检查 GitHub 上的新版，由你确认下载和安装。</string>
     <string name="btn_releases">版本记录</string>
     <string name="update_checking">正在检查…</string>
-    <string name="update_downloading">正在下载…</string>
+    <string name="update_downloading">正在下载 v%1$s…</string>
     <string name="update_none">暂时没有发布正式版</string>
     <string name="update_current">已是最新版本（v%1$s）</string>
     <string name="update_available_fmt">发现新版本 v%1$s</string>
@@ -103,7 +103,7 @@
     <string name="fallback_literal">3 秒</string>
     <string name="targets_literal">红果短剧、红果免费漫剧</string>
 
-    <string name="version_label">红果轻跳  v%1$s</string>
+    <string name="version_label">红果轻跳 v%1$s · kefanlee</string>
     <string name="status_paused">自动上滑已暂停</string>
     <string name="nav_home">首页</string>
     <string name="nav_rules">规则</string>

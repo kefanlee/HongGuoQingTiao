@@ -4,7 +4,7 @@
 
 [下载最新正式版](https://github.com/kefanlee/HongGuoQingTiao/releases/latest) · [版本记录](https://github.com/kefanlee/HongGuoQingTiao/releases) · [反馈问题](https://github.com/kefanlee/HongGuoQingTiao/issues)
 
-由 [kefanlee](https://github.com/kefanlee) 维护的 Android 自动上滑工具，支持 Android 7.0 及以上的手机和平板。适配红果短剧和红果免费漫剧，提供跳过延迟设置、广告识别、可选的本地 DNS 过滤和手动更新。
+由 [kefanlee](https://github.com/kefanlee) 维护的 Android 自动上滑工具，支持 Android 7.0 及以上的手机和平板。适配红果短剧和红果免费漫剧，提供跳过延迟设置、广告识别、可选的本地 DNS 过滤和应用内更新。
 
 ## 界面预览
 
@@ -23,9 +23,13 @@
 
 ## 下载更新
 
-在「工具」页点「检查更新」。发现新版本后，阅读更新说明并点「下载更新」。首次安装更新时，系统可能要求允许红果轻跳安装应用。返回后，在 Android 安装界面确认即可。也可以点「版本记录」用浏览器下载。
+**v1.0.0 用户**请先打开「工具 → 检查更新」手动升级一次，或从[最新正式版](https://github.com/kefanlee/HongGuoQingTiao/releases/latest)下载 APK 覆盖安装。
 
-应用仅在你主动检查或下载时访问此仓库的 [GitHub Releases](https://github.com/kefanlee/HongGuoQingTiao/releases)。检查使用 [GitHub 最新正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，忽略草稿和预发布版本。安装前检查文件大小、GitHub 提供的 SHA-256（如有）、包名、版本名称、版本码和签名。不会静默安装。
+从 v1.0.1 起，每次打开红果轻跳或回到前台时，应用会按需查询 GitHub 上的最新正式版。成功检查后 1 小时内不再自动查询。同一个版本在 24 小时内最多自动提醒一次。应用关闭时不发送后台通知。随时可以通过「工具 → 检查更新」手动查询，不受上述间隔限制。
+
+看到新版提示后，查看更新说明并点「下载更新」。下载可取消。首次安装更新时，系统可能要求允许红果轻跳安装应用。返回后，在 Android 安装界面确认即可。也可点「版本记录」用浏览器下载。
+
+检查版本会访问 [GitHub 最新正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，不附带反馈内容或账号信息。仅在确认下载后获取 APK，安装前检查大小、GitHub 提供的 SHA-256（如有）、包名、版本名称、版本码和签名。不会静默安装。
 
 ## 数据与反馈
 
@@ -45,21 +49,16 @@
 - Windows 下项目路径含中文时，脚本将构建中间文件放在项目所在盘的 `tmp\QingTiao\outputs\app`。可通过 `-BuildDir` 指定同盘的独立英文目录。
 - 首次签名会在 `%USERPROFILE%\AppData\Local\HongguoDev\signing\HongGuoQingTiao` 创建专用的 `qingtiao.p12` 和受 Windows DPAPI 保护的 `qingtiao.dpapi`。后续覆盖安装需要同一签名，请妥善保留签名材料。更换系统或电脑前需在原 Windows 用户环境中安全备份可恢复的密钥及口令。切勿将它们提交到 Git。
 
-## 维护者发布新版本
+## 维护者一键发布正式版
 
-开发分支为 `dev/ui-refresh`，正式版从 `main` 发布。使用原发布电脑和原签名，通过 GitHub CLI 登录具有仓库写入权限的账号。
+在原签名电脑上用 GitHub CLI 登录 kefanlee，保留本地签名材料。完成代码修改后，确认开发分支 `dev/ui-refresh` 中的项目变更都可以公开，然后双击根目录的 **一键发布正式版.cmd**。窗口显示绿色的「已正式发布」和 APK 链接即为成功。
 
-1. 在 `app/build.gradle.kts` 中同时递增 `versionName` 和 `versionCode`。例如，首版为 `1.0.0` 和 `1`，下一版可以使用 `1.0.1` 和 `2`。
-2. 新建对应的 UTF-8 版本说明，如 `docs/releases/v1.0.1.md`。提交改动，将发布提交推送到 GitHub 的 `main`，保持工作区干净。
-3. 在项目根目录使用 PowerShell 7 运行发布脚本。
+1. 脚本读取 GitHub 最新正式版，默认递增末位版本号和内部版本码，例如 `v1.0.1 → v1.0.2`。如果已经手动填了更高的版本号，则使用该版本号。没有新改动时重复双击不会产生新版本。
+2. 推荐在 `docs/releases/v版本号.md` 提前写好 UTF-8 版本说明，用户能在更新弹窗中看到。没有说明文件时会生成一条简短的安装提示。
+3. 脚本先测试、打包并检查签名，再提交项目变更，同步推送到 `main` 和 `dev/ui-refresh`，最后上传 APK 及校验文件到 GitHub 草稿，核对摘要后发布为 Latest。
+4. 远程有未合入的提交、版本冲突或已有同名草稿时会停止。若上传中断，请先检查 GitHub Releases 中的草稿。请勿更换签名密钥。
 
-```powershell
-.\scripts\publish-release.ps1
-```
-
-脚本在本机测试和签名，检查发布证书，将 APK 和 SHA-256 文件上传为草稿，核对 GitHub 返回的文件摘要后再发布为 Latest。只推送代码不会触发应用更新。若上传中断，请先检查仓库中的草稿，避免重复发布。
-
-手动发布时，使用 `v主版本.次版本.修订号` 格式的标签，上传同一签名的 `HongGuoQingTiao-版本号.apk` 和对应 `.sha256` 文件，发布为最新正式版。发布证书 SHA-256 为 `293b7c977f26b0d34c4e35e0bbf4b7f50562d472ed9959f73b78572034282335`。
+在 PowerShell 中执行 `.\scripts\publish-release.ps1 -Preview` 可预览版本和变更文件，不会提交或发布。发布证书 SHA-256 为 `293b7c977f26b0d34c4e35e0bbf4b7f50562d472ed9959f73b78572034282335`。
 
 ## 其他系统
 

@@ -38,6 +38,8 @@ class MainActivity : AppCompatActivity() {
 
     // 重装/升级后「无障碍已开启但服务未生效」的自动重绑：每次打开界面最多尝试一次
     private var accessibilityFixTried = false
+    internal lateinit var updates: UpdateChecker
+        private set
 
     // 广告拦截开关：系统 VPN 授权弹窗回来后继续开启
     private var switchAdBlock: MaterialSwitch? = null
@@ -103,7 +105,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         setupNavigation(savedInstanceState)
-        UpdateChecker(this).bind()
+        updates = UpdateChecker(this).also { it.bind() }
         findViewById<TextView>(R.id.version).text =
             getString(R.string.version_label, BuildConfig.VERSION_NAME)
         val statusPill = findViewById<TextView>(R.id.statusPill)
@@ -376,6 +378,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        updates.checkOnOpen()
         refreshTargetsText(findViewById(R.id.targetsText))
         refreshCaptureButton(findViewById(R.id.btnCaptureAuth))
         checkAccessibilityAlive()

@@ -28,6 +28,7 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MainActivityTest {
     @Before fun disconnectedService() {
+        UpdateReminders(org.robolectric.RuntimeEnvironment.getApplication()).checked(System.currentTimeMillis())
         AdSkipService.running.value = false
         AdSkipService.state.value = AdSkipService.State.IDLE
         AdSkipService.skipCount.value = 0
@@ -44,6 +45,43 @@ class MainActivityTest {
         val previews = File("build/previews").apply { mkdirs() }
         File(previews, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         image.recycle()
+    }
+
+    @Test fun automaticRemindersAreThrottledAndRecoverFromClockChanges() {
+        val policy = UpdateReminders(org.robolectric.RuntimeEnvironment.getApplication())
+        val now = 1_800_000_000_000L
+        val hour = 3_600_000L
+        policy.checked(now)
+        assertFalse(policy.due(now + hour - 1))
+        assertTrue(policy.due(now + hour))
+        assertTrue(policy.due(now - 1))
+        policy.prompted("1.0.2", now)
+        assertFalse(policy.shouldPrompt("1.0.2", now + 23 * hour))
+        assertTrue(policy.shouldPrompt("1.0.2", now + 24 * hour))
+        assertTrue(policy.shouldPrompt("1.0.3", now + hour))
+    }
+
+    @Test fun foregroundUpdateShowsNotesAndManualChecksCanPromptAgain() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val release = GitHubReleases.Release("999.0.0", "新版说明", "", 1, null)
+        val updates = activity.updates
+        updates.onChecked(release.copy(version = BuildConfig.VERSION_NAME), requested = false)
+        assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true)
+        updates.onChecked(release, requested = false)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        assertTrue(dialog.findViewById<TextView>(android.R.id.message)!!.text.contains("新版说明"))
+        assertEquals(activity.getString(R.string.update_confirm),
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text.toString())
+        dialog.dismiss()
+        shadowOf(Looper.getMainLooper()).idle()
+        updates.onChecked(release, requested = false)
+        assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+        updates.onChecked(release, requested = true)
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+        controller.pause().stop().destroy()
     }
 
     @Test fun launcherIcon() {
