@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/pageHome"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:visibility="visible" android:scrollbars="none">
+    <LinearLayout style="@style/Page">
+
+        <LinearLayout style="@style/Panel"
+            android:background="@drawable/bg_hero" android:padding="20dp">
+
+            <LinearLayout style="@style/Row">
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1.1"
+                    android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/Label" android:text="@string/count_title"
+                        android:textSize="15sp" android:textColor="@color/hero_ink" />
+                    <LinearLayout style="@style/Row" android:gravity="bottom">
+                        <TextView android:id="@+id/countText"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-black" android:includeFontPadding="false"
+                            android:text="@string/count_zero_literal" android:textColor="@color/hero_ink"
+                            android:textSize="54sp" android:letterSpacing="-0.04" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp" android:text="@string/count_unit"
+                            android:textColor="@color/hero_ink" android:textSize="15sp" />
+                    </LinearLayout>
+                </LinearLayout>
+                <ImageView
+                    android:layout_width="0dp" android:layout_height="122dp" android:layout_weight="1"
+                    android:contentDescription="@null" android:src="@drawable/fruit_flight"
+                    android:scaleType="fitCenter" />
+            </LinearLayout>
+
+            <TextView android:id="@+id/stateText" style="@style/Detail"
+                android:layout_marginTop="6dp" android:text="@string/state_no_access"
+                android:textColor="@color/hero_ink" android:textSize="14sp" />
+            <Button android:id="@+id/btnPrimary"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="@string/btn_accessibility_off"
+                app:icon="@drawable/ic_arrow" app:iconGravity="textEnd" app:iconSize="20dp" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Row" android:layout_marginTop="10dp">
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnShortcut" style="@style/PairButton"
+                android:layout_marginEnd="6dp" android:text="@string/btn_open_target"
+                app:icon="@drawable/ic_play" />
+            <Button android:id="@+id/btnTestSwipe" style="@style/PairButton"
+                android:layout_marginStart="6dp" android:text="@string/btn_test_swipe"
+                android:enabled="false" app:icon="@drawable/ic_touch" />
+        </LinearLayout>
+
+        <TextView style="@style/Label" android:layout_marginTop="20dp" android:paddingStart="4dp"
+            android:paddingEnd="4dp" android:text="@string/quick_controls" android:textSize="18sp" />
+
+        <LinearLayout style="@style/Panel" android:layout_marginTop="10dp">
+            <LinearLayout android:id="@+id/rowAuto" style="@style/Row">
+                <ImageView
+                    android:layout_width="42dp" android:layout_height="42dp"
+                    android:layout_marginEnd="12dp" android:padding="10dp"
+                    android:background="@drawable/bg_coral" android:contentDescription="@null"
+                    android:src="@drawable/ic_swipe" app:tint="@color/accent" />
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/Label" android:text="@string/switch_auto" />
+                    <TextView style="@style/Detail"
+                        android:text="@string/auto_detail" />
+                </LinearLayout>
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAuto" style="@style/Toggle"
+                    android:layout_width="wrap_content" android:layout_marginStart="8dp"
+                    android:contentDescription="@string/switch_auto" />
+            </LinearLayout>
+            <View style="@style/Divider" />
+            <LinearLayout android:id="@+id/rowBlock" style="@style/Row">
+                <ImageView
+                    android:layout_width="42dp" android:layout_height="42dp"
+                    android:layout_marginEnd="12dp" android:padding="10dp"
+                    android:background="@drawable/bg_green" android:contentDescription="@null"
+                    android:src="@drawable/ic_shield" app:tint="@color/mint" />
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/Label" android:text="@string/switch_ad_block" />
+                    <TextView android:id="@+id/adBlockDetail" style="@style/Detail"
+                        android:text="@string/block_detail" />
+                </LinearLayout>
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAdBlock" style="@style/Toggle"
+                    android:layout_width="wrap_content" android:layout_marginStart="8dp"
+                    android:contentDescription="@string/switch_ad_block" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button android:id="@+id/btnHelp" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal" android:layout_marginTop="12dp"
+            android:minHeight="48dp" android:text="@string/help_title" android:textColor="@color/muted"
+            app:icon="@drawable/ic_help" app:iconTint="@color/muted" app:iconSize="18dp" />
+    </LinearLayout>
+</ScrollView>

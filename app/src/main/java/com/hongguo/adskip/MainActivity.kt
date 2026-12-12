@@ -10,19 +10,25 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.isVisible
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.net.InetAddress
 
@@ -93,27 +99,31 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // 从「发现新版本」通知栏点进来：直接开始下载安装
-        if (intent?.getBooleanExtra("auto_update", false) == true) {
-            UpdateChecker.downloadLatest(this)
+        setupNavigation(savedInstanceState)
+        findViewById<TextView>(R.id.version).text =
+            getString(R.string.version_label, BuildConfig.VERSION_NAME)
+        if (BuildConfig.SERVER.isNotEmpty()) {
+            setupAccount()
+            findViewById<TextView>(R.id.feedbackDetail).text =
+                getString(R.string.backend_detail, BuildConfig.SERVER)
+            findViewById<TextView>(R.id.footer).text =
+                getString(R.string.cloud_footer, BuildConfig.SERVER)
+            if (savedInstanceState == null && intent.getBooleanExtra("auto_update", false)) {
+                UpdateChecker.downloadLatest(this)
+            }
         }
 
         val statusPill = findViewById<TextView>(R.id.statusPill)
         val stateText = findViewById<TextView>(R.id.stateText)
         val countText = findViewById<TextView>(R.id.countText)
-        val btnAccessibility = findViewById<Button>(R.id.btnAccessibility)
-        val btnOpenTarget = findViewById<Button>(R.id.btnOpenTarget)
+        val primary = findViewById<Button>(R.id.btnPrimary)
+        val shortcut = findViewById<MaterialButton>(R.id.btnShortcut)
         val btnTestSwipe = findViewById<Button>(R.id.btnTestSwipe)
         val btnResetTargets = findViewById<Button>(R.id.btnResetTargets)
         val switchAuto = findViewById<MaterialSwitch>(R.id.switchAuto)
         val switchFeedback = findViewById<MaterialSwitch>(R.id.switchFeedback)
         val switchVisualFallback = findViewById<MaterialSwitch>(R.id.switchVisualFallback)
-        val editFeedbackUrl = findViewById<EditText>(R.id.editFeedbackUrl)
-        val btnSaveFeedbackUrl = findViewById<Button>(R.id.btnSaveFeedbackUrl)
-        val btnDiscover = findViewById<Button>(R.id.btnDiscover)
-        val btnResetCloud = findViewById<Button>(R.id.btnResetCloud)
         val btnCaptureAuth = findViewById<Button>(R.id.btnCaptureAuth)
-        val btnCheckUpdate = findViewById<Button>(R.id.btnCheckUpdate)
         btnCaptureAuth.setOnClickListener {
             if (ScreenCapture.isReady) {
                 // 已授权：当场测试截图
@@ -140,20 +150,66 @@ class MainActivity : AppCompatActivity() {
         }
         refreshCaptureButton(btnCaptureAuth)
 
-        // 不再自动弹引导窗：截图授权改为仅通过设置页按钮按需开启（消除启动弹窗骚扰）
-        btnCheckUpdate.setOnClickListener { UpdateChecker.check(this, silent = false) }
-        val delayBar = findViewById<SeekBar>(R.id.delayBar)
-        val delayLabel = findViewById<TextView>(R.id.delayLabel)
-        val fallbackBar = findViewById<SeekBar>(R.id.fallbackBar)
-        val fallbackLabel = findViewById<TextView>(R.id.fallbackLabel)
+        setupTimings()
         val targetsText = findViewById<TextView>(R.id.targetsText)
         val logView = findViewById<TextView>(R.id.logView)
         val btnClearLog = findViewById<Button>(R.id.btnClearLog)
         val btnShareLog = findViewById<Button>(R.id.btnShareLog)
 
+        fun renderService() {
+            val up = AdSkipService.running.value
+            val active = up && switchAuto.isChecked
+            statusPill.setText(when {
+                !up -> R.string.status_off
+                !active -> R.string.status_paused
+                else -> R.string.status_on
+            })
+            statusPill.setBackgroundResource(if (active) R.drawable.bg_pill_on else R.drawable.bg_pill_off)
+            statusPill.setTextColor(getColor(if (active) R.color.mint else R.color.amber))
+            btnTestSwipe.isEnabled = up
+            primary.setText(when {
+                !up -> R.string.btn_accessibility_off
+                !active -> R.string.resume_auto
+                else -> R.string.btn_open_target
+            })
+            shortcut.setText(if (up) R.string.btn_accessibility_on else R.string.btn_open_target)
+            shortcut.setIconResource(if (up) R.drawable.ic_access else R.drawable.ic_play)
+            stateText.text = when {
+                !up -> getString(R.string.state_no_access)
+                !active -> getString(R.string.state_paused)
+                else -> when (AdSkipService.state.value) {
+                    AdSkipService.State.MONITORING -> getString(R.string.state_monitoring)
+                    AdSkipService.State.AD_FALLBACK -> getString(R.string.state_fallback)
+                    AdSkipService.State.IDLE -> getString(R.string.state_idle)
+                    AdSkipService.State.AD_COUNTDOWN -> {
+                        val remaining = AdSkipService.countdownRemain.value
+                        if (remaining < 0) getString(R.string.state_fallback)
+                        else getString(R.string.state_countdown_fmt, remaining)
+                    }
+                }
+            }
+        }
+        findViewById<Button>(R.id.btnHelp).setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.help_title)
+                .setMessage(R.string.help_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
         switchAuto.isChecked = Prefs.isAutoSwipeEnabled(this)
         switchAuto.setOnCheckedChangeListener { _, checked ->
             Prefs.setAutoSwipeEnabled(this, checked)
+            renderService()
+        }
+        primary.setOnClickListener {
+            when {
+                !AdSkipService.running.value -> openAccessibility()
+                !switchAuto.isChecked -> switchAuto.isChecked = true
+                else -> openTargetApp()
+            }
+        }
+        shortcut.setOnClickListener {
+            if (AdSkipService.running.value) openAccessibility() else openTargetApp()
         }
 
         switchFeedback.isChecked = Prefs.isFeedbackButtonEnabled(this)
@@ -169,6 +225,8 @@ class MainActivity : AppCompatActivity() {
         // ---- 广告请求拦截（本地 VPN + DNS 过滤）----
         val switchAdBlockView = findViewById<MaterialSwitch>(R.id.switchAdBlock)
         val adBlockStatusView = findViewById<TextView>(R.id.adBlockStatus)
+        findViewById<View>(R.id.rowAuto).setOnClickListener { switchAuto.performClick() }
+        findViewById<View>(R.id.rowBlock).setOnClickListener { switchAdBlockView.performClick() }
         switchAdBlock = switchAdBlockView
         adBlockStatus = adBlockStatusView
         updatingAdBlockSwitch = true
@@ -183,35 +241,6 @@ class MainActivity : AppCompatActivity() {
             showAdBlockDomainsDialog()
         }
 
-        editFeedbackUrl.setText(Prefs.getFeedbackUrl(this))
-        btnSaveFeedbackUrl.setOnClickListener {
-            Prefs.setFeedbackUrl(this, editFeedbackUrl.text.toString().trim())
-            Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show()
-        }
-        btnResetCloud.setOnClickListener {
-            Prefs.setFeedbackUrl(this, Prefs.DEFAULT_FEEDBACK_URL)
-            editFeedbackUrl.setText(Prefs.DEFAULT_FEEDBACK_URL)
-            Toast.makeText(this, R.string.reset_cloud_done, Toast.LENGTH_SHORT).show()
-        }
-        btnDiscover.setOnClickListener {
-            btnDiscover.isEnabled = false
-            Toast.makeText(this, R.string.discover_scanning, Toast.LENGTH_SHORT).show()
-            LanDiscovery.discover { url ->
-                btnDiscover.isEnabled = true
-                if (url != null) {
-                    Prefs.setFeedbackUrl(this, url)
-                    editFeedbackUrl.setText(url)
-                    Toast.makeText(
-                        this,
-                        getString(R.string.discover_found_fmt, url),
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    Toast.makeText(this, R.string.discover_notfound, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-
         // 一键截图上报缺陷：与红果内悬浮反馈点同一流程，界面里随时可触发
         findViewById<Button>(R.id.btnQuickReport).setOnClickListener {
             when {
@@ -224,14 +253,137 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Android 13+ 通知权限：用于「发现新版本」通知栏提醒（拒绝也不影响其他功能）
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
+        refreshTargetsText(targetsText)
+        btnResetTargets.setOnClickListener {
+            Prefs.setTargetPackages(this, Prefs.DEFAULT_TARGETS)
+            refreshTargetsText(targetsText)
+            Toast.makeText(this, R.string.targets_literal, Toast.LENGTH_SHORT).show()
         }
 
+        btnTestSwipe.setOnClickListener {
+            if (!AdSkipService.requestTestSwipe()) {
+                Toast.makeText(this, R.string.toast_service_not_running, Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnClearLog.setOnClickListener { AdSkipService.clearLogs() }
+        btnShareLog.setOnClickListener {
+            val text = AdSkipService.logs.value.joinToString("\n")
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_title))
+                putExtra(Intent.EXTRA_TEXT, text.ifEmpty { getString(R.string.log_empty) })
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.btn_share_log)))
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(AdSkipService.running, AdSkipService.state, AdSkipService.countdownRemain) { _, _, _ ->
+                        Unit
+                    }.collect { renderService() }
+                }
+                launch {
+                    AdSkipService.skipCount.collect {
+                        val savedCount = if (AdSkipService.running.value) it else Prefs.getSkipCount(this@MainActivity)
+                        countText.text = getString(R.string.count_text, savedCount)
+                        countText.textSize = when (savedCount.toString().length) {
+                            in 1..3 -> 54f
+                            in 4..5 -> 34f
+                            else -> 23f
+                        }
+                    }
+                }
+                launch {
+                    AdSkipService.logs.collect { list ->
+                        logView.text = list.takeLast(14).reversed().joinToString("\n")
+                            .ifEmpty { getString(R.string.log_empty) }
+                        btnClearLog.isEnabled = list.isNotEmpty()
+                        btnShareLog.isEnabled = list.isNotEmpty()
+                    }
+                }
+                launch {
+                    AdBlockState.running.collect { running ->
+                        if (!running && !Prefs.isAdBlockEnabled(this@MainActivity)) setAdBlockSwitch(false)
+                        renderAdBlockStatus()
+                    }
+                }
+                launch { AdBlockState.blockedCount.collect { renderAdBlockStatus() } }
+                launch { AdBlockState.recent.collect { renderAdBlockStatus() } }
+            }
+        }
+    }
+
+    private fun setupNavigation(saved: Bundle?) {
+        val column = findViewById<View>(R.id.contentColumn)
+        val maxWidth = (620 * resources.displayMetrics.density).toInt()
+        if (resources.displayMetrics.widthPixels > maxWidth) column.layoutParams.width = maxWidth
+        val navigation = findViewById<BottomNavigationView>(R.id.navigation)
+        val titles = mapOf(
+            R.id.navHome to R.string.app_name,
+            R.id.navRules to R.string.section_settings,
+            R.id.navTools to R.string.nav_tools
+        )
+        val pages = mapOf(
+            R.id.navHome to findViewById<ScrollView>(R.id.pageHome),
+            R.id.navRules to findViewById<ScrollView>(R.id.pageRules),
+            R.id.navTools to findViewById<ScrollView>(R.id.pageTools)
+        )
+        val backToHome = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                navigation.selectedItemId = R.id.navHome
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, backToHome)
+        fun select(id: Int) {
+            findViewById<TextView>(R.id.pageTitle).setText(titles.getValue(id))
+            pages.forEach { (key, page) -> page.isVisible = key == id }
+            backToHome.isEnabled = id != R.id.navHome
+        }
+        navigation.setOnItemSelectedListener {
+            select(it.itemId)
+            true
+        }
+        navigation.setOnItemReselectedListener { pages.getValue(it.itemId).smoothScrollTo(0, 0) }
+        val start = saved?.getInt("selectedPage", R.id.navHome) ?: R.id.navHome
+        if (navigation.selectedItemId == start) select(start) else navigation.selectedItemId = start
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("selectedPage", findViewById<BottomNavigationView>(R.id.navigation).selectedItemId)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun openAccessibility() {
+        Toast.makeText(this, R.string.status_check, Toast.LENGTH_LONG).show()
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun setupTimings() {
+        // One step per selectable value, also for keyboard and accessibility actions.
+        fun bind(barId: Int, labelId: Int, initial: Int, label: (Int) -> String, save: (Int) -> Unit) {
+            val bar = findViewById<SeekBar>(barId)
+            val value = findViewById<TextView>(labelId)
+            bar.progress = initial
+            value.text = label(bar.progress)
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    value.text = label(progress)
+                    if (fromUser) save(progress)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        bind(R.id.delayBar, R.id.delayLabel, Prefs.getExtraDelayMs(this) / 50,
+            { getString(R.string.delay_value, it * 50) }, { Prefs.setExtraDelayMs(this, it * 50) })
+        bind(R.id.fallbackBar, R.id.fallbackLabel, Prefs.getFallbackWaitMs(this) / 1000 - 1,
+            { getString(R.string.fallback_value, it + 1) }, { Prefs.setFallbackWaitMs(this, (it + 1) * 1000) })
+    }
+
+    private fun setupAccount() {
+        findViewById<View>(R.id.cardAccount).isVisible = true
+        findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener { UpdateChecker.check(this, silent = false) }
         // ---- 账号（可选）：注册/登录后反馈自动关联邮箱，不注册不影响使用 ----
         val editAccEmail = findViewById<EditText>(R.id.editAccEmail)
         val editAccPass = findViewById<EditText>(R.id.editAccPass)
@@ -241,14 +393,7 @@ class MainActivity : AppCompatActivity() {
         val btnAccLogout = findViewById<Button>(R.id.btnAccLogout)
         val textAccStatus = findViewById<TextView>(R.id.textAccStatus)
         val boxAccForm = findViewById<LinearLayout>(R.id.boxAccForm)
-        val boxServerSettings = findViewById<LinearLayout>(R.id.boxServerSettings)
         val cardLogs = findViewById<View>(R.id.cardLogs)
-
-        /** 服务器地址设置与运行日志：仅管理员账号可见（普通用户/未登录完全隐藏） */
-        fun applyRoleVisibility(isAdmin: Boolean) {
-            boxServerSettings.visibility = if (isAdmin) View.VISIBLE else View.GONE
-            cardLogs.visibility = if (isAdmin) View.VISIBLE else View.GONE
-        }
 
         fun refreshAccountUi() {
             val email = Prefs.getAuthEmail(this)
@@ -266,7 +411,7 @@ class MainActivity : AppCompatActivity() {
                 boxAccForm.visibility = View.VISIBLE
                 btnAccLogout.visibility = View.GONE
             }
-            applyRoleVisibility(isAdmin)
+            cardLogs.isVisible = isAdmin
         }
         refreshAccountUi()
 
@@ -328,10 +473,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.account_need_fill, Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
+            val verificationCode = editAccCode.text.toString().trim()
             btnAccLogin.isEnabled = false
             Thread {
                 val result = if (registerMode) {
-                    AccountApi.register(this, email, pass, editAccCode.text.toString().trim())
+                    AccountApi.register(this, email, pass, verificationCode)
                 } else {
                     AccountApi.login(this, email, pass)
                 }
@@ -379,114 +525,6 @@ class MainActivity : AppCompatActivity() {
             refreshAccountUi()
             Toast.makeText(this, R.string.account_logout_ok, Toast.LENGTH_SHORT).show()
         }
-
-        delayBar.progress = Prefs.getExtraDelayMs(this)
-        delayLabel.text = getString(R.string.delay_value, Prefs.getExtraDelayMs(this))
-        delayBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                delayLabel.text = getString(R.string.delay_value, snapDelay(value))
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                val v = snapDelay(sb?.progress ?: 0)
-                Prefs.setExtraDelayMs(this@MainActivity, v)
-                delayLabel.text = getString(R.string.delay_value, v)
-            }
-        })
-
-        fallbackBar.max = 27000 // 1s ~ 28s
-        fallbackBar.progress = (Prefs.getFallbackWaitMs(this) - 1000).coerceIn(0, 27000)
-        fallbackLabel.text = getString(R.string.fallback_value, Prefs.getFallbackWaitMs(this) / 1000)
-        fallbackBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                fallbackLabel.text = getString(R.string.fallback_value, snapFallbackSec(value))
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                val v = snapFallbackSec(sb?.progress ?: 0) * 1000
-                Prefs.setFallbackWaitMs(this@MainActivity, v)
-                fallbackLabel.text = getString(R.string.fallback_value, v / 1000)
-            }
-        })
-
-        refreshTargetsText(targetsText)
-        btnResetTargets.setOnClickListener {
-            Prefs.setTargetPackages(this, Prefs.DEFAULT_TARGETS)
-            refreshTargetsText(targetsText)
-            Toast.makeText(this, R.string.targets_literal, Toast.LENGTH_SHORT).show()
-        }
-
-        btnAccessibility.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        btnOpenTarget.setOnClickListener { openTargetApp() }
-        btnTestSwipe.setOnClickListener {
-            if (!AdSkipService.requestTestSwipe()) {
-                Toast.makeText(this, R.string.toast_service_not_running, Toast.LENGTH_SHORT).show()
-            }
-        }
-        btnClearLog.setOnClickListener { AdSkipService.clearLogs() }
-        btnShareLog.setOnClickListener {
-            val text = AdSkipService.logs.value.joinToString("\n")
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "红果广告跳过-运行日志")
-                putExtra(Intent.EXTRA_TEXT, text.ifEmpty { "（暂无日志）" })
-            }
-            startActivity(Intent.createChooser(send, getString(R.string.btn_share_log)))
-        }
-
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    AdSkipService.running.collect { up ->
-                        statusPill.text = getString(if (up) R.string.status_on else R.string.status_off)
-                        statusPill.setBackgroundResource(
-                            if (up) R.drawable.bg_pill_on else R.drawable.bg_pill_off
-                        )
-                        btnTestSwipe.isEnabled = up
-                        btnAccessibility.text = getString(
-                            if (up) R.string.btn_accessibility_on else R.string.btn_accessibility_off
-                        )
-                    }
-                }
-                launch {
-                    AdSkipService.state.collect { st ->
-                        when (st) {
-                            AdSkipService.State.MONITORING -> stateText.setText(R.string.state_monitoring)
-                            AdSkipService.State.AD_FALLBACK -> stateText.setText(R.string.state_fallback)
-                            AdSkipService.State.IDLE -> stateText.setText(R.string.state_idle)
-                            // 倒计时秒数由 countdownRemain 渲染
-                            AdSkipService.State.AD_COUNTDOWN -> Unit
-                        }
-                    }
-                }
-                launch {
-                    AdSkipService.countdownRemain.collect { remain ->
-                        if (remain >= 0) {
-                            stateText.text = getString(R.string.state_countdown_fmt, remain)
-                        }
-                    }
-                }
-                launch {
-                    AdSkipService.skipCount.collect {
-                        countText.text = getString(R.string.count_text, it)
-                    }
-                }
-                launch {
-                    AdSkipService.logs.collect { list ->
-                        logView.text = list.takeLast(14).reversed().joinToString("\n")
-                    }
-                }
-                launch { AdBlockState.running.collect { renderAdBlockStatus() } }
-                launch { AdBlockState.blockedCount.collect { renderAdBlockStatus() } }
-                launch { AdBlockState.recent.collect { renderAdBlockStatus() } }
-            }
-        }
     }
 
     override fun onResume() {
@@ -505,6 +543,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             AdBlockVpnService.start(this)
         }
+        if (BuildConfig.SERVER.isEmpty()) return
         // 静默检查更新：发现新版本时不再弹窗，只把按钮文案改为「发现新版本…（点此更新）」
         UpdateChecker.check(this, silent = true) { version ->
             findViewById<Button>(R.id.btnCheckUpdate).text =
@@ -560,22 +599,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshCaptureButton(btn: Button) {
-        btn.visibility = View.VISIBLE
-        if (!ScreenCapture.needed()) {
-            // Android 11+：系统免授权截图，无需任何设置
-            btn.text = getString(R.string.capture_not_needed)
-            btn.isEnabled = false
-            return
-        }
-        btn.isEnabled = true
+        btn.isVisible = ScreenCapture.needed()
+        if (!btn.isVisible) return
         btn.text = getString(
             if (ScreenCapture.isReady) R.string.capture_ready_test else R.string.btn_capture_auth
         )
     }
-
-    private fun snapDelay(value: Int): Int = (value / 50) * 50
-
-    private fun snapFallbackSec(progress: Int): Int = ((progress + 1000) / 1000).coerceIn(1, 28)
 
     private fun refreshTargetsText(tv: TextView) {
         val names = Prefs.getTargetPackages(this).sorted().joinToString("、") { friendlyAppName(it) }
@@ -599,7 +628,7 @@ class MainActivity : AppCompatActivity() {
         }
         Toast.makeText(
             this,
-            getString(R.string.toast_target_missing, Prefs.DEFAULT_TARGET),
+            getString(R.string.no_target),
             Toast.LENGTH_LONG
         ).show()
     }
@@ -641,6 +670,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAdBlockStatus() {
         val tv = adBlockStatus ?: return
+        val active = Prefs.isAdBlockEnabled(this) && AdBlockState.running.value
+        findViewById<TextView>(R.id.adBlockDetail).text = if (active) {
+            getString(R.string.block_count, AdBlockState.blockedCount.value)
+        } else getString(R.string.block_detail)
         tv.text = when {
             !Prefs.isAdBlockEnabled(this) || !AdBlockState.running.value ->
                 getString(R.string.adblock_status_off)
@@ -656,6 +689,20 @@ class MainActivity : AppCompatActivity() {
 
     /** 打开开关：先申请系统 VPN 授权，授权通过后启动本地过滤服务 */
     private fun enableAdBlock() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            prepareVpn()
+        }
+    }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { prepareVpn() }
+
+    private fun prepareVpn() {
         val prep = try {
             VpnService.prepare(this)
         } catch (_: Exception) {
@@ -749,7 +796,7 @@ class MainActivity : AppCompatActivity() {
             )
             addView(et)
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.adblock_domains_title)
             .setMessage(
                 getString(R.string.adblock_domains_builtin_fmt, AdDomains.BUILT_IN.size)

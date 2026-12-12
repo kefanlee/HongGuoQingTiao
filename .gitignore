@@ -28,3 +28,8 @@ cloud/data/
 
 # 发布用 APK（构建产物，上传 Release/云端，不入库）
 /*.apk
+/dist/
+*.p12
+*.keystore
+*.jks
+*.apk.idsig

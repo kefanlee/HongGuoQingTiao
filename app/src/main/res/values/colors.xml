@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas">#F7F8FA</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="ink">#202331</color>
+    <color name="muted">#626879</color>
+    <color name="accent">#D32840</color>
+    <color name="soft">#FFE5E5</color>
+    <color name="mint">#07745E</color>
+    <color name="mint_soft">#D9F5EB</color>
+    <color name="divider">#E5E7EC</color>
+    <color name="inset">#F3F4F7</color>
+    <color name="hero_start">#FFF0EB</color>
+    <color name="hero_end">#FFD9CF</color>
+    <color name="hero_ink">#722D34</color>
+    <color name="amber">#9D401E</color>
+    <color name="amber_soft">#FFE8D8</color>
+    <color name="icon_tile">#FFEEE2</color>
+</resources>

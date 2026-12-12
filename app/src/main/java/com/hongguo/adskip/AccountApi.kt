@@ -26,7 +26,7 @@ object AccountApi {
 
     /** 查询当前登录账号（用于刷新角色），未登录或失败返回 null */
     fun me(ctx: Context): Me? {
-        val base = baseUrl(ctx) ?: return null
+        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() } ?: return null
         val tok = Prefs.getAuthToken(ctx)
         if (tok.isBlank()) return null
         return try {
@@ -50,16 +50,6 @@ object AccountApi {
         }
     }
 
-    /** 从上报地址推导服务根地址（与更新检查同一规则） */
-    private fun baseUrl(ctx: Context): String? {
-        return try {
-            val u = URL(Prefs.getFeedbackUrl(ctx))
-            "${u.protocol}://${u.host}${if (u.port == -1) "" else ":${u.port}"}"
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /** 发送注册验证码 */
     fun sendCode(ctx: Context, email: String): Result = post(ctx, "/api/auth/code") {
         it.put("email", email)
@@ -75,7 +65,7 @@ object AccountApi {
         }
 
     private fun post(ctx: Context, path: String, build: (JSONObject) -> Unit): Result {
-        val base = baseUrl(ctx) ?: return Result(false, error = "invalid_url")
+        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() } ?: return Result(false, error = "invalid_url")
         return try {
             val body = JSONObject().also(build).toString().toByteArray(Charsets.UTF_8)
             val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {

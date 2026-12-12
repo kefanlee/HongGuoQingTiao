@@ -3,6 +3,7 @@ package com.hongguo.adskip
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
@@ -42,9 +43,13 @@ class FeedbackInputActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnFeedbackSubmit).setOnClickListener {
+        val submit = findViewById<Button>(R.id.btnFeedbackSubmit)
+        if (BuildConfig.SERVER.isNotEmpty()) submit.setText(R.string.feedback_cloud_submit)
+        submit.setOnClickListener {
             handled = true
-            AdSkipService.submitPendingFeedback(edit.text?.toString() ?: "")
+            if (!AdSkipService.submitPendingFeedback(edit.text?.toString() ?: "")) {
+                Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
+            }
             finish()
         }
         findViewById<Button>(R.id.btnFeedbackCancel).setOnClickListener { cancelAndFinish() }

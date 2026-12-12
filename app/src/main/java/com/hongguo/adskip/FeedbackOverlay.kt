@@ -22,7 +22,7 @@ import kotlin.math.abs
  *  - 使用无障碍服务专属悬浮层（TYPE_ACCESSIBILITY_OVERLAY），无需任何额外权限
  *  - 可在设置里整体关闭
  */
-object FeedbackOverlay {
+class FeedbackOverlay {
 
     private var view: TextView? = null
     private var wm: WindowManager? = null
@@ -63,7 +63,7 @@ object FeedbackOverlay {
                 mainHandler.postDelayed({
                     try {
                         v.text = "反"
-                        (v.background as? GradientDrawable)?.setColor(0x7A6E6E78.toInt())
+                        (v.background as? GradientDrawable)?.setColor(0xB6D32840.toInt())
                     } catch (_: Exception) {
                     }
                 }, 2500L)
@@ -89,7 +89,7 @@ object FeedbackOverlay {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(0x7A6E6E78.toInt())
+                    setColor(0xB6D32840.toInt())
                 }
                 alpha = 0.85f
             }
@@ -106,7 +106,9 @@ object FeedbackOverlay {
                 x = dm.widthPixels - size - dp(svc, 4)
                 y = (dm.heightPixels * (Prefs.getFeedbackBtnYPercent(svc) / 100f)).toInt()
             }
-            v.setOnTouchListener { _, ev ->
+            v.contentDescription = svc.getString(R.string.btn_quick_report)
+            v.setOnClickListener { (svc as? AdSkipService)?.onFeedbackTapped() }
+            v.setOnTouchListener { target, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = ev.rawX
@@ -136,10 +138,7 @@ object FeedbackOverlay {
 
                     MotionEvent.ACTION_UP -> {
                         if (!dragging) {
-                            try {
-                                (svc as? AdSkipService)?.onFeedbackTapped()
-                            } catch (_: Exception) {
-                            }
+                            target.performClick()
                         } else {
                             Prefs.setFeedbackBtnYPercent(svc, (p.y * 100f / dm.heightPixels).toInt())
                         }

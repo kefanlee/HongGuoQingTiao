@@ -14,7 +14,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/feedback_input_title"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
@@ -22,8 +22,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/feedback_input_hint"
-            android:textColor="#77777F"
-            android:textSize="12sp" />
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -85,6 +85,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:gravity="top"
+            android:padding="12dp"
+            android:background="@drawable/bg_log"
             android:hint="@string/feedback_input_edit_hint"
             android:importantForAutofill="no"
             android:inputType="textMultiLine"
@@ -100,7 +102,7 @@
 
             <Button
                 android:id="@+id/btnFeedbackCancel"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="12dp"
@@ -108,6 +110,8 @@
 
             <Button
                 android:id="@+id/btnFeedbackSubmit"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:textStyle="bold"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/feedback_input_submit" />

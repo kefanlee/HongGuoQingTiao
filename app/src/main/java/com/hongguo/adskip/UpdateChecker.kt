@@ -15,7 +15,7 @@ import java.net.URL
 
 /**
  * App 内升级：
- * 从电脑端接收服务（局域网，速度快）读取最新版本号与安装包，
+ * 仅在编译时配置自建服务后读取最新版本号与安装包，
  * 有新版本时提示一键更新——自动下载 + 拉起系统安装界面，
  * 无需再手动传安装包。
  */
@@ -24,20 +24,10 @@ object UpdateChecker {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var checking = false
 
-    /** 从上报地址推导服务根地址：https://ip:8443/report -> https://ip:8443（保留原协议） */
-    fun baseUrl(ctx: Context): String? {
-        return try {
-            val u = URL(Prefs.getFeedbackUrl(ctx))
-            "${u.protocol}://${u.host}${if (u.port == -1) "" else ":${u.port}"}"
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /** 版本号比较：a(1.22) > b(1.21) 返回 true */
     fun isNewer(a: String, b: String): Boolean {
-        val pa = a.trim().removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
-        val pb = b.trim().removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val pa = a.trim().removePrefix("v").substringBefore("-").split(".").mapNotNull { it.toIntOrNull() }
+        val pb = b.trim().removePrefix("v").substringBefore("-").split(".").mapNotNull { it.toIntOrNull() }
         for (i in 0 until maxOf(pa.size, pb.size)) {
             val x = pa.getOrElse(i) { 0 }
             val y = pb.getOrElse(i) { 0 }
@@ -54,7 +44,7 @@ object UpdateChecker {
     fun check(ctx: Context, silent: Boolean, onUpdateAvailable: ((String) -> Unit)? = null) {
         if (checking) return
         checking = true
-        val base = baseUrl(ctx)
+        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() }
         if (base == null) {
             checking = false
             if (!silent && onUpdateAvailable == null) toast(ctx, "上报地址无效，无法检查更新")
@@ -87,7 +77,7 @@ object UpdateChecker {
 
     /** 供通知栏等入口直接下载最新版（点击通知时调用） */
     fun downloadLatest(ctx: Context) {
-        val base = baseUrl(ctx) ?: run {
+        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() } ?: run {
             toast(ctx, "上报地址无效，无法下载更新")
             return
         }
@@ -134,7 +124,7 @@ object UpdateChecker {
 
     private fun installApk(ctx: Context, apk: File) {
         try {
-            val uri: Uri = FileProvider.getUriForFile(ctx, "com.hongguo.adskip.fileprovider", apk)
+            val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

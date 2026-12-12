@@ -54,7 +54,7 @@ class CaptureService : Service() {
 
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle("反馈截图已就绪")
             .setContentText("点击反馈按钮时将自动附带当前画面")
             .setOngoing(true)

@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">红果广告跳过</string>
-    <string name="service_label">红果短剧/漫剧广告自动上滑</string>
-    <string name="service_desc">在红果短剧、红果免费漫剧中播放广告时识别「N秒后可继续上滑」倒计时，倒计时结束后自动上滑进入下一集。所有识别均在本机完成，不联网。</string>
+    <string name="app_name">红果轻跳</string>
+    <string name="service_label">红果轻跳 · 自动上滑</string>
+    <string name="service_desc">在红果短剧和免费漫剧中读取界面文字，识别广告并自动上滑。手动生成反馈时可附带截图和运行日志。</string>
 
     <string name="status_on">服务运行中</string>
     <string name="status_off">服务未开启</string>
-    <string name="btn_accessibility_on">无障碍已开启 ✓</string>
-    <string name="btn_accessibility_off">去开启无障碍服务</string>
-    <string name="btn_open_target">打开红果短剧 / 漫剧</string>
+    <string name="btn_accessibility_on">服务设置</string>
+    <string name="btn_accessibility_off">开启无障碍服务</string>
+    <string name="btn_open_target">打开红果</string>
     <string name="btn_test_swipe">测试上滑</string>
-    <string name="btn_reset_targets">重置监测应用</string>
+    <string name="btn_reset_targets">恢复默认应用</string>
     <string name="btn_clear_log">清空</string>
     <string name="btn_share_log">分享日志</string>
 
-    <string name="section_settings">设置</string>
+    <string name="section_settings">跳过规则</string>
     <string name="section_log">运行日志</string>
 
-    <string name="switch_auto">自动跳过广告（倒计时结束后自动上滑）</string>
-    <string name="switch_feedback">显示一键反馈按钮（仅在红果中显示，轻点提交问题反馈）</string>
-    <string name="switch_visual_fallback">画面型广告兜底（屏幕几乎无文字时自动上滑，可关闭）</string>
-    <string name="switch_ad_block">拦截广告请求（本地 VPN 过滤广告域名，不经过第三方服务器）</string>
-    <string name="adblock_status_off">未开启：开启后广告 SDK 将无法连接广告服务器（需系统授权本地 VPN）</string>
-    <string name="adblock_status_on_none">已开启 · 等待广告请求…（建议重启一次红果）</string>
-    <string name="adblock_status_on_fmt">已开启 · 已拦截 %1$d 次 · 最近：%2$s</string>
+    <string name="switch_auto">自动上滑</string>
+    <string name="switch_feedback">显示反馈悬浮球</string>
+    <string name="switch_visual_fallback">识别画面型广告</string>
+    <string name="switch_ad_block">拦截广告请求</string>
+    <string name="adblock_status_off">未开启，需要授权本地 VPN。开启后可能影响设备上的其他应用。</string>
+    <string name="adblock_status_on_none">过滤已开启，正在等待广告请求。</string>
+    <string name="adblock_status_on_fmt">已拦截 %1$d 次，最近一次为 %2$s</string>
     <string name="btn_adblock_test">测试拦截</string>
     <string name="btn_adblock_domains">拦截名单</string>
     <string name="adblock_test_running">正在测试…</string>
     <string name="adblock_test_ok">拦截生效 ✓ 广告域名无法解析，内容域名正常</string>
     <string name="adblock_test_fail">未生效：%1$s</string>
-    <string name="adblock_test_not_running">VPN 未开启，请先打开上方开关</string>
+    <string name="adblock_test_not_running">请先在首页开启「拦截广告请求」</string>
     <string name="adblock_test_content_fail">广告已拦截，但内容域名解析失败（请检查网络）</string>
     <string name="adblock_domains_title">自定义拦截域名</string>
     <string name="adblock_domains_builtin_fmt">内置已包含 %1$d 个广告域名；此处追加的域名也会被拦截（每行一个）</string>
@@ -42,55 +42,33 @@
     <string name="adblock_notification_stop">停止拦截</string>
     <string name="adblock_reset_count">清零统计</string>
     <string name="adblock_count_reset_done">拦截统计已清零</string>
-    <string name="feedback_url_hint">上报服务器地址（默认已指向电脑，可修改）</string>
     <string name="btn_save">保存</string>
     <string name="toast_saved">已保存</string>
-    <string name="btn_discover">自动发现电脑（扫描局域网）</string>
-    <string name="btn_reset_cloud">一键重置为云端地址</string>
-    <string name="reset_cloud_done">已重置为云端地址 ✓（任意网络可用）</string>
-    <string name="btn_capture_auth">开启屏幕截图（反馈自动带画面）</string>
-    <string name="capture_auth_on">屏幕截图已开启 ✓</string>
-    <string name="capture_ready_test">屏幕截图已开启（点此测试）</string>
+    <string name="btn_capture_auth">授权反馈截图</string>
+    <string name="capture_ready_test">测试截图</string>
     <string name="capture_test_ok">截图功能正常 ✓ 反馈将自动带画面</string>
     <string name="capture_test_fail_fmt">截图失败：%1$s</string>
     <string name="capture_start_fail_fmt">截图授权失败：%1$s（可重新点击按钮再授权）</string>
-    <string name="capture_not_needed">本机免授权截图，反馈自动带画面 ✓</string>
-    <string name="capture_guide_title">开启反馈截图（仅需一次）</string>
-    <string name="capture_guide_msg">你的系统是 Android 10，需要开启一次屏幕截图授权，反馈才能自动附带当前画面。
-
-点「去开启」→ 在系统弹窗里点「立即开始」，之后全程静默、不再弹窗。
-
-（Android 11 及以上设备无需此步骤）</string>
-    <string name="capture_guide_ok">去开启</string>
-    <string name="capture_guide_later">暂不</string>
     <string name="capture_auth_ok">屏幕截图已开启，反馈时将自动附带画面</string>
     <string name="capture_auth_cancel">未授权，反馈将不带截图</string>
-    <string name="btn_check_update">检查更新（云端）</string>
-    <string name="btn_quick_report">一键截图上报缺陷</string>
-    <string name="quick_report_started">正在截图，完成后请填写问题描述</string>
+    <string name="btn_check_update">检查更新</string>
+    <string name="btn_quick_report">生成截图反馈</string>
+    <string name="quick_report_started">正在准备截图和日志</string>
     <string name="quick_report_busy">操作太频繁，请稍后再试</string>
     <string name="quick_report_no_service">请先开启无障碍服务</string>
 
     <!-- 反馈描述输入页（对话框）：快捷短语 + 自由输入 -->
-    <string name="feedback_input_title">反馈已截图，请补充问题描述</string>
-    <string name="feedback_input_hint">点击下方短语可直接填入，可组合；留空提交同样可以</string>
+    <string name="feedback_input_title">补充问题描述</string>
+    <string name="feedback_input_hint">可点选下方短语或自行填写。反馈包含可用的截图、屏幕文字、日志和设备信息。</string>
     <string name="feedback_chip_no_skip">广告没跳过</string>
     <string name="feedback_chip_wrong_swipe">跳错了页面</string>
     <string name="feedback_chip_acc_swipe">误翻页了</string>
     <string name="feedback_chip_stuck">卡住不动</string>
     <string name="feedback_input_edit_hint">可再打字补充（可留空）</string>
-    <string name="feedback_input_submit">提交反馈</string>
+    <string name="feedback_input_submit">选择分享方式</string>
     <string name="feedback_input_cancel">取消</string>
 
-    <!-- 反馈提交结果：按触发来源区分（应用内按钮 / 红果内悬浮按钮） -->
-    <string name="report_ok_app">应用内反馈已提交云端 ✓</string>
-    <string name="report_ok_app_noshot">应用内反馈已提交（未带截图：请点「开启屏幕截图」授权后再试）</string>
-    <string name="report_ok_overlay">红果内反馈已提交云端 ✓</string>
-    <string name="report_ok_overlay_noshot">红果内反馈已提交（未带截图：请在 App 里点「开启屏幕截图」授权）</string>
-    <string name="report_fail_app">应用内反馈上传失败：已暂存在手机，网络恢复后会自动重试</string>
-    <string name="report_fail_overlay">红果内反馈上传失败：已暂存在手机，稍后会自动重试</string>
-
-    <string name="account_title">账号（可选）</string>
+    <string name="account_title">账号</string>
     <string name="account_hint">注册登录后，反馈报告自动关联你的邮箱；不注册也可正常使用全部功能</string>
     <string name="account_email_hint">邮箱</string>
     <string name="account_pass_hint">密码（至少8位）</string>
@@ -116,31 +94,61 @@
     <string name="account_bad_code_fmt">验证码错误（还可试 %1$d 次）；也可以点「发送验证码」重新获取</string>
     <string name="account_fail_fmt">失败：%1$s</string>
     <string name="account_logout_ok">已退出登录</string>
-    <string name="section_feedback">反馈与更新</string>
+    <string name="section_feedback">问题反馈</string>
     <string name="a11y_rebind_failed_hint">无障碍已开启但服务没生效：自动重绑没成功，请点「无障碍」按钮，把开关关掉再打开一次</string>
     <string name="update_available_fmt">发现新版本 %1$s（点此更新）</string>
-    <string name="update_uptodate_fmt">已是最新版本（%1$s）</string>
-    <string name="discover_scanning">正在扫描局域网，请稍候…</string>
-    <string name="discover_found_fmt">已找到接收服务：%1$s，已保存</string>
-    <string name="discover_notfound">未找到：请确认手机与电脑连同一 WiFi，且电脑上接收服务已启动</string>
 
-    <string name="state_idle">待机：未监测到红果短剧/漫剧</string>
-    <string name="state_monitoring">正在监测红果短剧/漫剧…</string>
+    <string name="state_idle">等待打开红果短剧或漫剧</string>
+    <string name="state_monitoring">正在监测红果播放页</string>
     <string name="state_countdown_fmt">检测到广告，约 %1$d 秒后自动上滑</string>
-    <string name="state_fallback">检测到广告（无倒计时），稍后自动上滑</string>
-    <string name="count_text">累计自动跳过 %1$d 个广告</string>
-    <string name="delay_value">倒计时结束后延迟 %1$d 毫秒再上滑</string>
-    <string name="fallback_value">无倒计时广告：出现后等待 %1$d 秒再上滑</string>
-    <string name="targets_value">当前监测应用：%1$s</string>
+    <string name="state_fallback">已识别广告，即将上滑</string>
+    <string name="count_text">%1$d</string>
+    <string name="delay_value">%1$d 毫秒</string>
+    <string name="fallback_value">%1$d 秒</string>
+    <string name="targets_value">%1$s</string>
 
     <string name="toast_service_not_running">请先开启无障碍服务</string>
-    <string name="toast_target_missing">未安装应用：%1$s</string>
 
-    <string name="count_zero_literal">累计自动跳过 0 个广告</string>
-    <string name="delay_literal">倒计时结束后延迟 250 毫秒再上滑</string>
-    <string name="fallback_literal">无倒计时广告：出现后等待 10 秒再上滑</string>
-    <string name="targets_literal">当前监测应用：红果短剧 + 红果免费漫剧</string>
+    <string name="count_zero_literal">0</string>
+    <string name="delay_literal">250 毫秒</string>
+    <string name="fallback_literal">3 秒</string>
+    <string name="targets_literal">红果短剧、红果免费漫剧</string>
 
-    <string name="footer_hint">原理：通过无障碍服务读取屏幕上的广告倒计时文字，到点后模拟一次上滑手势。全部处理在本机完成，不联网、不上传任何数据。仅供个人舒适观剧使用。</string>
-    <string name="version_label">版本 1.36.8 · 手机/平板通用 · 云端上报</string>
+    <string name="footer_hint">广告识别在本机完成。反馈内容由你选择是否分享。</string>
+    <string name="version_label">红果轻跳  v%1$s</string>
+    <string name="status_paused">自动上滑已暂停</string>
+    <string name="feedback_cloud_submit">提交到自建服务</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_rules">规则</string>
+    <string name="nav_tools">工具</string>
+    <string name="count_title">累计跳过</string>
+    <string name="count_unit">次</string>
+    <string name="state_no_access">开启服务后，在红果里自动跳过广告</string>
+    <string name="state_paused">打开下方「自动上滑」即可恢复</string>
+    <string name="quick_controls">快捷开关</string>
+    <string name="auto_detail">倒计时结束后自动翻到下一集</string>
+    <string name="block_detail">通过本地 VPN 过滤广告域名</string>
+    <string name="block_count">已过滤 %1$d 次广告请求</string>
+    <string name="visual_detail">画面文字很少时尝试上滑。误翻页时可关闭。</string>
+    <string name="delay_title">倒计时结束后延迟</string>
+    <string name="fallback_title">无倒计时广告等待</string>
+    <string name="timing_title">上滑时机</string>
+    <string name="targets_title">监测应用</string>
+    <string name="feedback_detail">仅在红果中显示，轻触即可生成反馈。</string>
+    <string name="local_detail">反馈可能包含截图、屏幕文字、设备信息和日志。确认后由你选择分享对象。</string>
+    <string name="backend_detail">反馈包含屏幕文字、设备信息、日志及可用的截图。提交后将发送至 %1$s。</string>
+    <string name="log_empty">暂无运行记录</string>
+    <string name="share_feedback">分享反馈文件</string>
+    <string name="share_failed">无法打开分享面板，反馈未发送</string>
+    <string name="feedback_cancelled">无法打开描述页，已取消反馈</string>
+    <string name="no_target">未找到红果短剧或红果免费漫剧</string>
+    <string name="status_check">开启后请在系统列表中找到「红果轻跳 · 自动上滑」。</string>
+    <string name="resume_auto">恢复自动上滑</string>
+    <string name="feedback_error">生成反馈失败，请稍后重试</string>
+    <string name="log_share_title">红果轻跳运行日志</string>
+    <string name="toast_feedback_sent">反馈已提交到自建服务</string>
+    <string name="toast_feedback_failed">反馈未发送，请检查自建服务连接</string>
+    <string name="cloud_footer">自建服务地址为 %1$s</string>
+    <string name="help_title">使用指南与权限说明</string>
+    <string name="help_message">1. 在系统无障碍设置中启用「红果轻跳 · 自动上滑」。服务可读取界面文字并执行滑动手势。\n\n2. 保持「自动上滑」开启，打开红果短剧或红果免费漫剧。遇到误翻页，可在「规则」中延长等待时间或关闭画面识别。\n\n3. 拦截广告请求是可选功能，使用本地 VPN 过滤设备的 DNS 查询，可能与其他 VPN 冲突。\n\n累计次数按跳过动作统计，包含重试。</string>
 </resources>

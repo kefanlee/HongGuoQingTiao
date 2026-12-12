@@ -2,6 +2,7 @@ package com.hongguo.adskip
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -18,6 +19,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.DataOutputStream
 import java.io.File
@@ -105,8 +107,6 @@ class AdSkipService : AccessibilityService() {
         // 数百个无文字节点，预算太小会在走到特征文字前耗尽，造成"转储能看到、
         // 扫描却漏检"的漏报
         private const val WINDOW_NODE_LIMIT = 900   // 每个窗口扫描的节点上限（多窗口合并）
-        private const val PROBE_NODE_LIMIT = 260     // 非目标应用的轻量探测上限
-        private const val PROBE_EVERY_N_TICKS = 3    // 非目标应用降低探测频率
 
         // ---- 跳过时机 ----
         private const val DEADLINE_BUFFER_MS = 350L       // 倒计时归零后等 UI 稳定
@@ -178,10 +178,11 @@ class AdSkipService : AccessibilityService() {
             return svc.onFeedbackTapped(FeedbackSource.IN_APP)
         }
 
-        /** 反馈输入页「提交」：用户描述并入报告正文后走原有上传链路 */
+        /** 反馈输入页「提交」：输入页在主线程内提交，打开系统分享面板后再退出 */
         fun submitPendingFeedback(note: String): Boolean {
             val svc = instance ?: return false
-            svc.mainHandler.post { svc.submitPendingInternal(note) }
+            if (!svc.pendingActive) return false
+            svc.submitPendingInternal(note)
             return true
         }
 
@@ -230,17 +231,16 @@ class AdSkipService : AccessibilityService() {
     private var retryCount = 0             // 当前这波广告已尝试次数
     private var lockToastSeenAt = 0L       // 本波广告见到「倒计时结束后才可滑动」的时间（0=未见）
     private var countingUnknownSec = false // 当前倒计时为「拆分布局且秒数未知」：只能等文案消失后上滑
-    private var probeTick = 0
     private var offlineLogged = false      // 断网提示只记一次，避免日志刷屏
     private var lastScan: ScanResult? = null          // 最近一轮扫描结果（反馈用）
     private var lastForegroundPackage: String? = null // 最近一次前台包名（反馈用）
+    private val feedbackOverlay = FeedbackOverlay()
     private var feedbackBusy = false                  // 一键反馈截图进行中保护
     private var lastReportAt = 0L                     // 上次反馈时间（冷却用，防误触连点）
     private var pendingActive = false                 // 已截图、等待用户填写描述中（防重入）
     private var pendingShot: Bitmap? = null           // 等待描述期间暂存的反馈截图
     private var pendingScan: ScanResult? = null       // 弹框前缓存的识别快照（提交时红果已转后台，届时读不到）
     private var pendingScreenTexts: List<String> = emptyList() // 弹框前缓存的屏幕可见文字（同上）
-    private var lastProbeNoticePkg: String? = null    // 同类广告样式提示去重（防日志刷屏）
     private var emptySinceAt = 0L                     // 屏幕读不到任何文字的起始时间（画面型广告检测）
     private var lastEmptySeenAt = 0L                  // 最近一次见到"空屏"的时间（闪断宽限用）
     private val emptyFlipTimes = ArrayDeque<Long>()   // 画面型广告兜底上滑的时间记录（限额用）
@@ -286,7 +286,7 @@ class AdSkipService : AccessibilityService() {
         val orient = if (dm.heightPixels >= dm.widthPixels) "竖屏" else "横屏"
         appendLog("服务已启动 v${BuildConfig.VERSION_NAME}（屏幕 ${dm.widthPixels}×${dm.heightPixels}，$orient）")
         mainHandler.post(ticker)
-        startUpdateWatch()
+        if (BuildConfig.SERVER.isNotEmpty()) startUpdateWatch()
     }
 
     /* ---------- 在线版本巡检：服务运行期间每 6 小时静默检查，新版发通知栏提醒 ---------- */
@@ -312,7 +312,7 @@ class AdSkipService : AccessibilityService() {
     }
 
     private fun checkCloudUpdate() {
-        val base = UpdateChecker.baseUrl(this) ?: return
+        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() } ?: return
         val conn = (java.net.URL("$base/ping").openConnection() as java.net.HttpURLConnection).apply {
             connectTimeout = 5000
             readTimeout = 5000
@@ -367,7 +367,7 @@ class AdSkipService : AccessibilityService() {
                 android.app.Notification.Builder(this)
             }
                 .setContentTitle("发现新版本 v$version")
-                .setContentText("点此立即更新红果广告跳过")
+                .setContentText("点此更新红果轻跳")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentIntent(pi)
                 .setAutoCancel(true)
@@ -386,7 +386,7 @@ class AdSkipService : AccessibilityService() {
         countdownRemain.value = -1
         mode = Mode.IDLE
         mainHandler.removeCallbacks(ticker)
-        FeedbackOverlay.release()
+        feedbackOverlay.release()
         super.onDestroy()
     }
 
@@ -400,6 +400,7 @@ class AdSkipService : AccessibilityService() {
                 lastUserTouchAt = SystemClock.elapsedRealtime()
             // 以轮询为主；窗口切换事件用来加快响应
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> mainHandler.post(kicker)
+            else -> Unit
         }
     }
 
@@ -436,7 +437,7 @@ class AdSkipService : AccessibilityService() {
         // 一键反馈按钮：仅在目标应用前台时显示（开关可在设置中关闭）
         val inTarget = pkg in Prefs.getTargetPackages(this)
         lastForegroundPackage = pkg
-        FeedbackOverlay.setVisible(this, inTarget)
+        feedbackOverlay.setVisible(this, inTarget)
 
         if (!Prefs.isAutoSwipeEnabled(this)) {
             if (mode != Mode.IDLE) resetToIdle()
@@ -445,9 +446,6 @@ class AdSkipService : AccessibilityService() {
         }
 
         if (!inTarget) {
-            // 非目标应用：低频轻量探测；若发现同样的倒计时文案，自动把该包名加入监测
-            probeTick++
-            if (probeTick % PROBE_EVERY_N_TICKS == 0) probeUnknownApp(root, pkg)
             if (mode != Mode.IDLE) resetToIdle("已离开播放页，取消本次自动上滑")
             publishState(State.IDLE, -1)
             return
@@ -969,17 +967,6 @@ class AdSkipService : AccessibilityService() {
     private fun computeDeadline(now: Long, sec: Int): Long =
         now + sec * 1000L + Prefs.getExtraDelayMs(this) + DEADLINE_BUFFER_MS
 
-    private fun probeUnknownApp(root: AccessibilityNodeInfo, pkg: String) {
-        // 仅在日志中提示发现同类广告样式的应用；不再自动加入监测列表
-        // （曾因误加其他应用导致"打开红果短剧"提示未安装、并误监测无关应用）
-        if (pkg == packageName) return
-        val found = findAdSignature(root, PROBE_NODE_LIMIT)
-        if (found.countdownSec >= 0 && lastProbeNoticePkg != pkg) {
-            lastProbeNoticePkg = pkg
-            appendLog("提示：在 $pkg 中发现同类广告样式（未加入监测）")
-        }
-    }
-
     // ------------------------------------------------------------------ 执行跳过
 
     /**
@@ -1122,7 +1109,7 @@ class AdSkipService : AccessibilityService() {
 
     // ------------------------------------------------------------------ 一键反馈
 
-    /** 反馈触发来源：决定提交结果提示的措辞（应用内按钮 vs 红果内悬浮按钮） */
+    /** 反馈触发来源，用于报告正文。 */
     enum class FeedbackSource { OVERLAY, IN_APP }
 
     private var feedbackSource = FeedbackSource.OVERLAY
@@ -1140,13 +1127,13 @@ class AdSkipService : AccessibilityService() {
     }
 
     private fun captureReport() {
-        FeedbackOverlay.setAlpha(0f)
+        feedbackOverlay.setAlpha(0f)
         appendLog("收到一键反馈，正在抓取当前页面…")
         // 兜底：截图回调迟迟不返回则放弃本次（晚到的回调会被 onShotReady 忽略）
         mainHandler.postDelayed({
             if (feedbackBusy) {
                 feedbackBusy = false
-                FeedbackOverlay.setAlpha(1f)
+                feedbackOverlay.setAlpha(1f)
                 appendLog("反馈抓取超时，已取消")
             }
         }, 6000L)
@@ -1217,7 +1204,7 @@ class AdSkipService : AccessibilityService() {
         pendingScreenTexts = dumpVisibleTexts(40)
         pendingShot = bmp
         pendingActive = true
-        FeedbackOverlay.setAlpha(1f)
+        feedbackOverlay.setAlpha(1f)
         // 兜底：输入页开着一直无人操作，5 分钟后自动放弃，防截图 Bitmap 常驻内存、状态悬挂
         mainHandler.postDelayed({
             if (pendingActive) {
@@ -1231,13 +1218,13 @@ class AdSkipService : AccessibilityService() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: Exception) {
-            // 理论上到不了这里（无障碍服务有后台启动 Activity 豁免）：保住截图，按无描述直接提交
-            appendLog("无法打开描述输入页（${e.message}），按无描述直接提交")
-            submitPendingInternal("")
+            clearPending()
+            appendLog("无法打开描述输入页，已取消反馈")
+            Toast.makeText(this, R.string.feedback_cancelled, Toast.LENGTH_LONG).show()
         }
     }
 
-    /** 输入页「提交」落地：描述并入正文，走原有生成/上传链路 */
+    /** 合并用户描述，按构建配置分享或提交。 */
     private fun submitPendingInternal(note: String) {
         if (!pendingActive) return
         val bmp = pendingShot
@@ -1259,7 +1246,7 @@ class AdSkipService : AccessibilityService() {
     private fun finishReport(bmp: Bitmap?, note: String, scanSnapshot: ScanResult?, screenTexts: List<String>) {
         try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val dir = File(getExternalFilesDir(null), "feedback").apply { mkdirs() }
+            val dir = File(cacheDir, "feedback").apply { mkdirs() }
             val txtFile = File(dir, "反馈_$ts.txt")
             txtFile.writeText(buildReportText(note, scanSnapshot, screenTexts))
             var imgFile: File? = null
@@ -1272,86 +1259,48 @@ class AdSkipService : AccessibilityService() {
                 }
             }
             appendLog("反馈已生成：${txtFile.name}${if (imgFile != null) "（含截图）" else "（无截图）"}")
-            // 静默上传（云端服务器，任意网络可用）；
-            // 本 App 不含任何分享面板代码，永远不会弹出分享窗口。
-            // 提示措辞按触发来源区分：应用内按钮 / 红果内悬浮按钮（普通用户日志已隐藏，
-            // 提示必须自解释，不能再引导用户"看日志"）
-            val fromApp = feedbackSource == FeedbackSource.IN_APP
-            uploadWithFallback(imgFile, txtFile) { ok ->
-                FeedbackOverlay.flashResult(ok)
-                if (ok) {
-                    val msg = when {
-                        fromApp && imgFile != null -> getString(R.string.report_ok_app)
-                        fromApp -> getString(R.string.report_ok_app_noshot)
-                        imgFile != null -> getString(R.string.report_ok_overlay)
-                        else -> getString(R.string.report_ok_overlay_noshot)
-                    }
-                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                } else {
-                    appendLog("上传失败，10 秒后自动重试")
-                    mainHandler.postDelayed({
-                        uploadWithFallback(imgFile, txtFile) { ok2 ->
-                            Toast.makeText(
-                                this,
-                                if (ok2) {
-                                    getString(if (fromApp) R.string.report_ok_app else R.string.report_ok_overlay)
-                                } else {
-                                    getString(if (fromApp) R.string.report_fail_app else R.string.report_fail_overlay)
-                                },
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }, 10000L)
+            if (BuildConfig.SERVER.isEmpty()) {
+                shareReport(txtFile, imgFile)
+            } else {
+                // Only send to the configured backend. Never fall back to another destination.
+                uploadReport("${BuildConfig.SERVER}/report", imgFile, txtFile) { ok ->
+                    feedbackOverlay.flashResult(ok)
+                    val message = if (ok) R.string.toast_feedback_sent else R.string.toast_feedback_failed
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: Exception) {
             appendLog("反馈生成失败：${e.message}")
+            Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
         }
     }
 
-    /**
-     * 上传优先级：配置地址（默认云端）→ 电脑有线/无线局域网地址 → 局域网扫描。
-     * 云端(https)地址具有「粘性」：局域网兜底成功也不会覆盖它，
-     * 避免在家连一次电脑、出门后地址失效的问题。
-     */
-    private fun uploadWithFallback(img: File?, txt: File, onResult: (Boolean) -> Unit) {
-        val configured = Prefs.getFeedbackUrl(this)
-        val cloudSticky = configured.startsWith("https://")
-        val candidates = linkedSetOf(
-            configured,
-            "http://192.168.5.2:8765/report",   // 电脑有线（家里局域网备用）
-            "http://192.168.5.10:8765/report"   // 电脑无线（备用）
-        ).filter { it.isNotBlank() }
-        fun tryNext(list: List<String>) {
-            if (list.isEmpty()) {
-                // 已知地址全部不通：扫描局域网自动寻找接收服务（应对电脑 IP 变化）
-                appendLog("已知地址均不通，开始扫描局域网寻找接收服务…")
-                LanDiscovery.discover { found ->
-                    if (found != null) {
-                        if (cloudSticky) {
-                            appendLog("局域网发现接收服务：$found（仅本次使用，不覆盖云端地址）")
-                        } else {
-                            appendLog("局域网发现接收服务：$found（已保存）")
-                            Prefs.setFeedbackUrl(this, found)
-                        }
-                        uploadReport(found, img, txt) { ok -> onResult(ok) }
-                    } else {
-                        appendLog("局域网未发现接收服务")
-                        onResult(false)
-                    }
-                }
-                return
-            }
-            uploadReport(list.first(), img, txt) { ok ->
-                if (ok) {
-                    onResult(true)
-                } else {
-                    appendLog("地址 ${list.first()} 不通，自动尝试下一个")
-                    tryNext(list.drop(1))
-                }
-            }
+    private fun shareReport(text: File, screenshot: File?) {
+        val uris = listOfNotNull(text, screenshot).mapTo(ArrayList()) {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", it)
         }
-        tryNext(candidates)
+        val send = Intent().apply {
+            if (uris.size == 1) {
+                action = Intent.ACTION_SEND
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                putExtra(Intent.EXTRA_TEXT, text.readText())
+            } else {
+                action = Intent.ACTION_SEND_MULTIPLE
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+            clipData = ClipData.newUri(contentResolver, "feedback", uris.first()).apply {
+                uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(send, getString(R.string.share_feedback))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     /**
@@ -1360,7 +1309,7 @@ class AdSkipService : AccessibilityService() {
      */
     private fun buildReportText(note: String, scanSnapshot: ScanResult?, screenTexts: List<String>): String {
         val sb = StringBuilder()
-        sb.appendLine("== 红果广告跳过 · 问题反馈 ==")
+        sb.appendLine("== 红果轻跳 · 问题反馈 ==")
         sb.appendLine("用户描述: ${if (note.isEmpty()) "（未填写）" else note}")
         sb.appendLine("来源: " + if (feedbackSource == FeedbackSource.IN_APP) "应用内按钮" else "红果内悬浮按钮")
         sb.appendLine("时间: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date()))
@@ -1414,7 +1363,10 @@ class AdSkipService : AccessibilityService() {
                 }
             } catch (_: Exception) {
             }
-            if (roots.isEmpty()) rootInActiveWindow?.let { roots.add(it) }
+            if (roots.isEmpty()) {
+                rootInActiveWindow?.takeIf { it.packageName?.toString() in Prefs.getTargetPackages(this) }
+                    ?.let { roots.add(it) }
+            }
             for (r in roots) {
                 // 可视范围同样以窗口根节点边界为准（与广告扫描保持一致）
                 val frame = android.graphics.Rect()

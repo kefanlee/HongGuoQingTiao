@@ -144,6 +144,7 @@ class AdBlockVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        Prefs.setAdBlockEnabled(this, false)
         stopSelf()
     }
 
