@@ -1,4 +1,4 @@
-# Windows packaging for the standalone development branch.
+# Windows packaging for the HongGuoQingTiao.
 [CmdletBinding()]
 param([string]$BuildDir)
 $ErrorActionPreference = 'Stop'
@@ -21,7 +21,7 @@ if (-not $BuildDir) {
 $BuildDir = [IO.Path]::GetFullPath($BuildDir)
 Push-Location -LiteralPath $project
 try {
-    & $gradle --console=plain --max-workers=6 '-Pandroid.overridePathCheck=true' "-PqingTiaoBuildDir=$BuildDir" '-PhongguoServer=' testDebugUnitTest lintDebug assembleRelease
+    & $gradle --console=plain --max-workers=6 '-Pandroid.overridePathCheck=true' "-PqingTiaoBuildDir=$BuildDir" testDebugUnitTest lintDebug assembleRelease
     if ($LASTEXITCODE) { throw 'Build or checks failed.' }
     & "$PSScriptRoot\sign-local.ps1" -ReleaseDir (Join-Path $BuildDir 'outputs\apk\release')
 } finally {

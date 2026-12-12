@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -40,7 +40,7 @@ import java.util.concurrent.Executors
  * 2. 系统解析器把 App 的域名查询发到虚拟 DNS，本服务解析 DNS 包：
  *    - 命中广告域名 → 直接返回 NXDOMAIN（广告 SDK 拿不到服务器，广告就无法加载）；
  *    - 其他域名 → 通过受保护的 UDP Socket 转发给真实 DNS，把结果原样回给 App。
- * 3. 全部在本机完成，不经过任何第三方服务器，也不上传数据。
+ * 3. 域名匹配在本机完成。未拦截的查询仍需发送给 DNS 服务器。
  *
  * 注意：部分 App 自带 HTTP DNS / DoH 可绕过域名过滤；红果短剧的广告域名不在
  * 其 HTTP DNS 白名单内，因此本方案对红果有效。
@@ -49,7 +49,7 @@ class AdBlockVpnService : VpnService() {
 
     companion object {
         private const val TAG = "AdBlockVpn"
-        private const val ACTION_STOP = "com.hongguo.adskip.action.STOP_ADBLOCK"
+        private const val ACTION_STOP = "com.kefanlee.hongguoqingtiao.action.STOP_ADBLOCK"
         private const val CHANNEL_ID = "adblock"
         private const val NOTIFY_ID = 1001
 
@@ -87,8 +87,7 @@ class AdBlockVpnService : VpnService() {
     @Volatile
     private var lastEstablishAt = 0L
 
-    private var tun: ParcelFileDescriptor? = null
-    private var tunOut: FileOutputStream? = null
+    @Volatile private var tun: ParcelFileDescriptor? = null
     private var readerThread: Thread? = null
     private val workers = Executors.newFixedThreadPool(4)
 
@@ -135,6 +134,7 @@ class AdBlockVpnService : VpnService() {
 
         if (!running) {
             if (!establishVpn()) {
+                Prefs.setAdBlockEnabled(this, false)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -161,18 +161,7 @@ class AdBlockVpnService : VpnService() {
             }
             callbackRegistered = false
         }
-        try {
-            tunOut?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            tun?.close()
-        } catch (_: Exception) {
-        }
-        tunOut = null
-        tun = null
-        readerThread?.interrupt()
-        readerThread = null
+        closeTunnel()
         workers.shutdownNow()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
@@ -183,6 +172,7 @@ class AdBlockVpnService : VpnService() {
     private fun establishVpn(): Boolean {
         val builder = Builder()
             .setSession(getString(R.string.app_name))
+            .setBlocking(true)
             .setMtu(1500)
             .allowBypass()
             .addAddress(VPN_ADDR, 32)
@@ -216,7 +206,6 @@ class AdBlockVpnService : VpnService() {
         } ?: return false
 
         tun = pfd
-        tunOut = FileOutputStream(pfd.fileDescriptor)
         running = true
         lastEstablishAt = SystemClock.elapsedRealtime()
         readerThread = Thread({ readLoop(pfd) }, "adblock-dns").apply {
@@ -224,6 +213,18 @@ class AdBlockVpnService : VpnService() {
             start()
         }
         return true
+    }
+
+    private fun closeTunnel() {
+        val old = tun
+        tun = null
+        readerThread?.interrupt()
+        readerThread = null
+        try {
+            old?.close()
+        } catch (_: java.io.IOException) {
+            // The system may already have revoked this tunnel.
+        }
     }
 
     private fun scheduleRebuild() {
@@ -238,23 +239,11 @@ class AdBlockVpnService : VpnService() {
         if (SystemClock.elapsedRealtime() - lastEstablishAt < 3000) return
 
         running = false
-        try {
-            tunOut?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            tun?.close()
-        } catch (_: Exception) {
-        }
-        tunOut = null
-        tun = null
-        readerThread?.interrupt()
-        readerThread = null
+        closeTunnel()
 
-        if (establishVpn()) {
-            AdBlockState.running.value = true
-        } else {
-            stopSelf()
+        if (!establishVpn()) {
+            Prefs.setAdBlockEnabled(this, false)
+            shutdownTunnel()
         }
     }
 
@@ -263,18 +252,7 @@ class AdBlockVpnService : VpnService() {
         running = false
         AdBlockState.running.value = false
         AdBlockState.persist(this)
-        try {
-            tunOut?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            tun?.close()
-        } catch (_: Exception) {
-        }
-        tunOut = null
-        tun = null
-        readerThread?.interrupt()
-        readerThread = null
+        closeTunnel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -353,40 +331,46 @@ class AdBlockVpnService : VpnService() {
     // ---------------------------------------------------------------- 收包 / 解析
 
     private fun readLoop(pfd: ParcelFileDescriptor) {
-        val input = FileInputStream(pfd.fileDescriptor)
         val buf = ByteArray(32768)
-        while (running) {
-            val n = try {
-                input.read(buf)
-            } catch (_: Exception) {
-                break
-            }
-            if (n <= 0) continue
-            val pkt = buf.copyOf(n)
-            try {
-                handlePacket(pkt)
-            } catch (_: Exception) {
-                // 单个坏包不影响后续
-            }
-        }
         try {
-            input.close()
-        } catch (_: Exception) {
+            FileInputStream(pfd.fileDescriptor).use { input ->
+                FileOutputStream(pfd.fileDescriptor).use { out ->
+                    while (tun === pfd) {
+                        val n = input.read(buf)
+                        if (n < 0 || tun !== pfd) break
+                        if (n == 0) continue
+                        try {
+                            handlePacket(buf.copyOf(n), out)
+                        } catch (_: Exception) {
+                            // 单个坏包不影响后续查询。
+                        }
+                    }
+                }
+            }
+        } catch (_: java.io.IOException) {
+            // Closing the tunnel interrupts a blocking read.
+        } finally {
+            mainHandler.post {
+                if (tun === pfd) {
+                    Prefs.setAdBlockEnabled(this, false)
+                    shutdownTunnel()
+                }
+            }
         }
     }
 
-    private fun handlePacket(pkt: ByteArray) {
+    private fun handlePacket(pkt: ByteArray, out: FileOutputStream) {
         val q = parseQuery(pkt) ?: return
         if (BuildConfig.DEBUG) android.util.Log.d(TAG, "dns query: ${q.name}")
         if (AdDomains.isBlocked(q.name)) {
             if (!AdDomains.isBypassHelper(q.name)) AdBlockState.onBlocked(this, q.name)
             val resp = buildBlockedDns(q)
-            writePacket(buildResponse(q, resp))
+            writePacket(out, buildResponse(q, resp))
             return
         }
         workers.execute {
             val resp = resolveUpstream(q) ?: return@execute
-            writePacket(buildResponse(q, resp))
+            writePacket(out, buildResponse(q, resp))
         }
     }
 
@@ -705,8 +689,7 @@ class AdBlockVpnService : VpnService() {
         return p
     }
 
-    private fun writePacket(pkt: ByteArray) {
-        val out = tunOut ?: return
+    private fun writePacket(out: FileOutputStream, pkt: ByteArray) {
         synchronized(writeLock) {
             try {
                 out.write(pkt)

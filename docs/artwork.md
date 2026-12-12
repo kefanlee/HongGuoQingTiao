@@ -1,9 +1,9 @@
-# 首页插画
+# 红果轻跳图标与插画
 
-[fruit_flight.png](../app/src/main/res/drawable-xxxhdpi/fruit_flight.png) 使用内置 imagegen 生成，保留透明通道。桌面图标和界面线性图标为独立的 Android 矢量资源。
+[桌面图标](previews/launcher.png) 保留初版的浅桃色底、渐变红果、绿叶和高光，去掉白色播放箭头与竖线。Android 7 的圆角底板、Android 8 及以上的自适应图标和系统主题单色图标共用相同的果实轮廓。
 
-## 生成提示词
+[首页插画](../app/src/main/res/drawable-xxxhdpi/fruit_flight.png) 使用内置 imagegen 从初版插画中提取红果，叠放在首页原有的渐变背景上。
 
-Use case: stylized-concept
-Asset type: Transparent hero illustration for a Chinese Android TV-series utility app, square canvas.
-One original, beautifully sculpted, playful floating glossy coral-red fruit, round like a plump cherry with ONE folded mint-green leaf pointing to the upper right. Inlaid on the front is a bold, chunky white enamel NEXT TRACK glyph (one rounded right-pointing triangular play symbol and one separate short thick vertical white bar immediately to the right). The fruit is leaping to the upper right at a slight angle, three short tapering peach-red speed strokes trail to its lower left. A couple of tiny buttery yellow four-point sparkle stars near the fruit. Large and clear, impeccable silhouette, readable when tiny. Soft designer-toy 3D, satin lacquer, creamy luminous reflections from upper left, rich ruby shading, lively and elegant. Floating isolated cutout on genuine transparent alpha. Center the fruit and keep the entire design within the canvas, filling 90% of it. No face, no arms or legs, no typography, no border, no platform, no background shape, no drop shadow on the ground, no watermark.
+## 首页插画编辑提示词
+
+Use case: precise-object-edit. Isolate JUST the beautiful glossy red fruit and its single green leaf, without background or decoration, as the final Android app icon. Remove the entire white media player symbol (both triangle and vertical line) from the cherry. Reconstruct that area as uninterrupted smooth coral-red lacquer, preserving the glossy curved shading and the natural reflection on the upper left. Remove ALL gold stars and ALL speed trails, detached glows and small objects. Absolutely nothing on the fruit: no symbol, no white emblem, no lettering, no arrows. Keep the shape, original style and angle, one short stem and the single mint-green leaf pointing upper right. Center the isolated fruit in a square transparent canvas, fit the whole silhouette within the square with a thin 5% transparent margin. True transparent background, no square, no solid backdrop, no badge, no border, no ground shadow.

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- DNS 过滤、连通性测试及可选的自建服务 -->
+    <!-- 手动检查与下载新版本、DNS 过滤和连通性测试 -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 仅在用户确认更新后打开系统安装界面 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 屏幕捕捉（反馈截图）所需的前台服务 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -11,7 +14,7 @@
     <!-- 广告拦截：本地 VPN 前台服务（Android 14+ 要求声明 specialUse 类型） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Android 13+ 通知权限：VPN 常驻通知 / 新版本提醒 -->
+    <!-- Android 13+ 通知权限：VPN 常驻通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- 检测网络状态：断网时暂停自动跳过，避免误翻页 -->
@@ -64,7 +67,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- 分享一键反馈的截图文件 -->
+        <!-- 向安装器提供更新包、向用户选定的应用分享反馈文件 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

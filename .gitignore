@@ -10,26 +10,18 @@ captures/
 # 本机构建工具链（JDK/Android SDK，约 1GB，不入库）
 .buildtools/
 
-# 反馈接收服务的接收目录（含用户截图与日志，不入库）
-receiver/reports/
-receiver/server.log
-
-# 反馈接收服务的升级包目录（本地部署产物，不入库）
-receiver/updates/
 .kotlin/
-
-# 云端服务本地运行产物（不入库）
-cloud/data/
 
 # 本地测试与诊断产物
 .testenv/
 .env_check.*
 .build_output.txt
 
-# 发布用 APK（构建产物，上传 Release/云端，不入库）
+# 发布用 APK（构建产物，上传 GitHub Releases，不入库）
 /*.apk
 /dist/
 *.p12
 *.keystore
 *.jks
 *.apk.idsig
+*.dpapi

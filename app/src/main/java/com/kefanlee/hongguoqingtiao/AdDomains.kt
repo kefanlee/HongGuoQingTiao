@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 /**
  * 广告请求域名库。

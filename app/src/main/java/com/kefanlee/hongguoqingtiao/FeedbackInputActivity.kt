@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.os.Bundle
 import android.widget.Button
@@ -14,12 +14,13 @@ import androidx.appcompat.app.AppCompatActivity
  */
 class FeedbackInputActivity : AppCompatActivity() {
 
+    private val reportId by lazy { intent.getLongExtra(AdSkipService.EXTRA_REPORT_ID, -1L) }
     private var handled = false // 已提交或已取消，防 onDestroy 重复兜底丢弃
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // pending 已被服务端超时清理（页面被系统残留重开等极端情况）：直接退出
-        if (!AdSkipService.hasPendingFeedback()) {
+        if (!AdSkipService.hasPendingFeedback(reportId)) {
             handled = true
             finish()
             return
@@ -35,7 +36,7 @@ class FeedbackInputActivity : AppCompatActivity() {
             R.id.chipStuck to R.string.feedback_chip_stuck,
         )
         for ((id, textId) in chips) {
-            findViewById<Button>(id).setOnClickListener { b ->
+            findViewById<Button>(id).setOnClickListener {
                 val cur = edit.text?.toString() ?: ""
                 val add = getString(textId)
                 edit.setText(if (cur.isBlank()) add else "$cur $add")
@@ -44,10 +45,9 @@ class FeedbackInputActivity : AppCompatActivity() {
         }
 
         val submit = findViewById<Button>(R.id.btnFeedbackSubmit)
-        if (BuildConfig.SERVER.isNotEmpty()) submit.setText(R.string.feedback_cloud_submit)
         submit.setOnClickListener {
             handled = true
-            if (!AdSkipService.submitPendingFeedback(edit.text?.toString() ?: "")) {
+            if (!AdSkipService.submitPendingFeedback(reportId, edit.text?.toString() ?: "")) {
                 Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
             }
             finish()
@@ -62,14 +62,14 @@ class FeedbackInputActivity : AppCompatActivity() {
 
     private fun cancelAndFinish() {
         handled = true
-        AdSkipService.discardPendingFeedback()
+        AdSkipService.discardPendingFeedback(reportId)
         finish()
     }
 
     override fun onDestroy() {
         // 兜底：页面被直接销毁且用户既没提交也没取消 → 丢弃暂存截图。
         // isFinishing=false（旋转等配置变更重建）不丢弃，回来还能继续填。
-        if (!handled && isFinishing) AdSkipService.discardPendingFeedback()
+        if (!handled && isFinishing) AdSkipService.discardPendingFeedback(reportId)
         super.onDestroy()
     }
 }

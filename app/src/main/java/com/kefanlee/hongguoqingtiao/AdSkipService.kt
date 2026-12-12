@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -21,11 +21,8 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,7 +37,7 @@ import java.util.Locale
  * 3. 倒计时归零 / 兜底等待到点后，模拟上滑手势进入下一集；翻页失败自动重试
  *
  * 识别基于无障碍节点文字，在本机完成，不联网。
- * 屏幕上不显示任何悬浮内容；断网时自动暂停，避免把断网页面误判成广告。
+ * 默认隐藏反馈悬浮球；断网时自动暂停，避免把断网页面误判成广告。
  */
 class AdSkipService : AccessibilityService() {
 
@@ -170,7 +167,7 @@ class AdSkipService : AccessibilityService() {
         }
 
         /**
-         * 从主界面一键触发「截图 + 缺陷上报」：与红果内悬浮反馈点是同一流程，
+         * 从主界面一键触发「截图 + 问题反馈」：与红果内悬浮反馈点是同一流程，
          * 供用户在 App 界面里随时提交问题（截图为触发瞬间的当前屏幕）。
          */
         fun requestFeedback(): Boolean {
@@ -178,27 +175,25 @@ class AdSkipService : AccessibilityService() {
             return svc.onFeedbackTapped(FeedbackSource.IN_APP)
         }
 
-        /** 反馈输入页「提交」：输入页在主线程内提交，打开系统分享面板后再退出 */
-        fun submitPendingFeedback(note: String): Boolean {
+        const val EXTRA_REPORT_ID = "feedbackId"
+
+        /** A stale dialog must never submit or cancel a more recent screenshot. */
+        fun submitPendingFeedback(id: Long, note: String): Boolean {
             val svc = instance ?: return false
-            if (!svc.pendingActive) return false
+            if (svc.pending?.id != id) return false
             svc.submitPendingInternal(note)
             return true
         }
 
-        /** 反馈输入页「取消」：丢弃暂存截图，放弃本次反馈 */
-        fun discardPendingFeedback() {
+        fun discardPendingFeedback(id: Long) {
             val svc = instance ?: return
-            svc.mainHandler.post {
-                if (svc.pendingActive) {
-                    svc.clearPending()
-                    svc.appendLog("已取消本次反馈（描述输入页被关闭）")
-                }
+            if (svc.pending?.id == id) {
+                svc.clearPending()
+                svc.appendLog("已取消本次反馈")
             }
         }
 
-        /** 反馈输入页启动时自检：pending 已被超时清理则不再显示输入页 */
-        fun hasPendingFeedback(): Boolean = instance?.pendingActive == true
+        fun hasPendingFeedback(id: Long): Boolean = instance?.pending?.id == id
 
         fun clearLogs() {
             logs.value = emptyList()
@@ -223,8 +218,7 @@ class AdSkipService : AccessibilityService() {
     private var lastCountdownSeenAt = 0L
     private var cooldownUntil = 0L
     private var chipFirstSeenAt = 0L       // 「广告」角标首次出现时间（连续出现判定用）
-    private var unlockSinceAt = 0L         // 「上滑继续看短剧」提示首次出现时间（通用信号判定用）
-    private var lastUnlockSeenAt = 0L      // 最近一次见到该提示的时间（闪断宽限用）
+    private val unlockHint = SignalWindow(HINT_ONLY_CONFIRM_MS, UNLOCK_BLINK_GRACE_MS)
     private var lastSheetLikely = false    // 最近一轮扫描是否发现底部商品面板（决定上滑起手位置）
     private var lastAdSeenAt = 0L          // 最近一次见到广告特征的时间（闪断宽限判定用）
     private var fallbackSinceAt = 0L       // 本波广告兜底流程的开始时间（总时长上限用）
@@ -235,14 +229,21 @@ class AdSkipService : AccessibilityService() {
     private var lastScan: ScanResult? = null          // 最近一轮扫描结果（反馈用）
     private var lastForegroundPackage: String? = null // 最近一次前台包名（反馈用）
     private val feedbackOverlay = FeedbackOverlay()
-    private var feedbackBusy = false                  // 一键反馈截图进行中保护
-    private var lastReportAt = 0L                     // 上次反馈时间（冷却用，防误触连点）
-    private var pendingActive = false                 // 已截图、等待用户填写描述中（防重入）
-    private var pendingShot: Bitmap? = null           // 等待描述期间暂存的反馈截图
-    private var pendingScan: ScanResult? = null       // 弹框前缓存的识别快照（提交时红果已转后台，届时读不到）
-    private var pendingScreenTexts: List<String> = emptyList() // 弹框前缓存的屏幕可见文字（同上）
-    private var emptySinceAt = 0L                     // 屏幕读不到任何文字的起始时间（画面型广告检测）
-    private var lastEmptySeenAt = 0L                  // 最近一次见到"空屏"的时间（闪断宽限用）
+    private data class PendingFeedback(
+        val id: Long,
+        val shot: Bitmap?,
+        val scan: ScanResult?,
+        val texts: List<String>
+    )
+
+    private var capturing: Long? = null
+    private var lastReportAt = -8000L
+    private var pending: PendingFeedback? = null
+    private val expireFeedback = Runnable {
+        clearPending()
+        appendLog("反馈描述长时间未提交，本次反馈已自动放弃")
+    }
+    private val emptyScreen = SignalWindow(EMPTY_TREE_CONFIRM_MS, EMPTY_BLIP_GRACE_MS)
     private val emptyFlipTimes = ArrayDeque<Long>()   // 画面型广告兜底上滑的时间记录（限额用）
     private var lastEmptyBackAt = 0L                  // 最近一次对空屏用系统返回键的时间（每窗口最多一次）
     private var lastUserTouchAt = 0L                  // 最近一次用户触碰屏幕的时间（空屏翻页防误翻闸门）
@@ -267,6 +268,7 @@ class AdSkipService : AccessibilityService() {
 
     /** 到点即时触发一次扫描，消除轮询相位带来的额外等待 */
     private fun scheduleDeadlineKick(delayMs: Long) {
+        mainHandler.removeCallbacks(kicker)
         if (delayMs > 50) mainHandler.postDelayed(kicker, delayMs)
     }
 
@@ -285,107 +287,19 @@ class AdSkipService : AccessibilityService() {
         val dm = resources.displayMetrics
         val orient = if (dm.heightPixels >= dm.widthPixels) "竖屏" else "横屏"
         appendLog("服务已启动 v${BuildConfig.VERSION_NAME}（屏幕 ${dm.widthPixels}×${dm.heightPixels}，$orient）")
+        mainHandler.removeCallbacks(ticker)
         mainHandler.post(ticker)
-        if (BuildConfig.SERVER.isNotEmpty()) startUpdateWatch()
-    }
-
-    /* ---------- 在线版本巡检：服务运行期间每 6 小时静默检查，新版发通知栏提醒 ---------- */
-
-    private var updateWatchThread: Thread? = null
-
-    private fun startUpdateWatch() {
-        if (updateWatchThread?.isAlive == true) return
-        updateWatchThread = Thread {
-            Thread.sleep(60_000L) // 启动 1 分钟后首查，避开开机繁忙
-            while (true) {
-                try {
-                    checkCloudUpdate()
-                } catch (_: Exception) {
-                }
-                Thread.sleep(6 * 3600_000L)
-            }
-        }.apply {
-            isDaemon = true
-            name = "update-watch"
-            start()
-        }
-    }
-
-    private fun checkCloudUpdate() {
-        val base = BuildConfig.SERVER.takeIf { it.isNotEmpty() } ?: return
-        val conn = (java.net.URL("$base/ping").openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 5000
-            readTimeout = 5000
-        }
-        val body = try {
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn.disconnect()
-        }
-        val remote = try {
-            org.json.JSONObject(body ?: return).optString("version").ifBlank { null }
-        } catch (_: Exception) {
-            null
-        } ?: return
-        if (UpdateChecker.isNewer(remote, BuildConfig.VERSION_NAME) &&
-            Prefs.getLastNotifyVer(this) != remote
-        ) {
-            Prefs.setLastNotifyVer(this, remote)
-            mainHandler.post { notifyUpdate(remote) }
-        }
-    }
-
-    /** 通知栏提醒新版本；点击通知直接下载并拉起安装 */
-    private fun notifyUpdate(version: String) {
-        try {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                appendLog("发现新版本 v$version（无通知权限，打开 App 即可更新）")
-                return
-            }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(
-                    android.app.NotificationChannel("update", "版本更新", android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                )
-            }
-            val pi = android.app.PendingIntent.getActivity(
-                this, 1001,
-                Intent(this, MainActivity::class.java)
-                    .putExtra("auto_update", true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val n = if (Build.VERSION.SDK_INT >= 26) {
-                android.app.Notification.Builder(this, "update")
-            } else {
-                @Suppress("DEPRECATION")
-                android.app.Notification.Builder(this)
-            }
-                .setContentTitle("发现新版本 v$version")
-                .setContentText("点此更新红果轻跳")
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(2001, n)
-            appendLog("已发送更新提醒通知：v$version")
-        } catch (e: Exception) {
-            appendLog("更新通知发送失败：${e.message}")
-        }
     }
 
     override fun onDestroy() {
-        instance = null
-        running.value = false
-        state.value = State.IDLE
-        countdownRemain.value = -1
-        mode = Mode.IDLE
-        mainHandler.removeCallbacks(ticker)
+        if (instance === this) {
+            instance = null
+            running.value = false
+            publishState(State.IDLE, -1)
+        }
+        mainHandler.removeCallbacksAndMessages(null)
+        capturing = null
+        clearPending()
         feedbackOverlay.release()
         super.onDestroy()
     }
@@ -415,42 +329,25 @@ class AdSkipService : AccessibilityService() {
     }
 
     private fun scanOnce() {
-        if (!isOnline()) {
-            if (mode != Mode.IDLE) {
-                resetToIdle("网络已断开，取消本次自动跳过")
-            } else if (!offlineLogged) {
-                offlineLogged = true
-                appendLog("网络已断开，自动跳过暂停")
-            }
-            publishState(State.IDLE, -1)
-            return
-        }
-        if (offlineLogged) {
-            offlineLogged = false
-            appendLog("网络已恢复，继续监测")
-        }
-
-        val root = rootInActiveWindow ?: return
-        val pkg = root.packageName?.toString() ?: return
-        val now = SystemClock.elapsedRealtime()
-
-        // 一键反馈按钮：仅在目标应用前台时显示（开关可在设置中关闭）
-        val inTarget = pkg in Prefs.getTargetPackages(this)
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString()
+        val offline = !isOnline()
+        val targets = Prefs.getTargetPackages(this)
+        val inTarget = pkg != null && pkg in targets
         lastForegroundPackage = pkg
-        feedbackOverlay.setVisible(this, inTarget)
-
-        if (!Prefs.isAutoSwipeEnabled(this)) {
-            if (mode != Mode.IDLE) resetToIdle()
+        feedbackOverlay.setVisible(this, !offline && inTarget)
+        if (offlineLogged != offline) {
+            offlineLogged = offline
+            appendLog(if (offline) "网络已断开，自动跳过暂停" else "网络已恢复，继续监测")
+        }
+        if (offline || !inTarget || !Prefs.isAutoSwipeEnabled(this)) {
+            // 即使仍在 IDLE 也可能已累计了部分确认时间，不能带到下一次进入红果。
+            resetToIdle()
             publishState(State.IDLE, -1)
             return
         }
 
-        if (!inTarget) {
-            if (mode != Mode.IDLE) resetToIdle("已离开播放页，取消本次自动上滑")
-            publishState(State.IDLE, -1)
-            return
-        }
-
+        val now = SystemClock.elapsedRealtime()
         if (now < cooldownUntil) {
             // 刚执行过跳过动作，给界面切换留时间
             publishState(if (mode == Mode.COUNTING) State.AD_COUNTDOWN else State.MONITORING, -1)
@@ -458,51 +355,27 @@ class AdSkipService : AccessibilityService() {
         }
 
         // 广告可能渲染在独立窗口（浮层）里，遍历目标应用的所有窗口一起扫描
-        handleInTarget(scanAllWindows(), now)
+        handleInTarget(scanAllWindows(root, targets), now)
     }
 
     /** 合并扫描目标应用的所有窗口：rootInActiveWindow 不一定包含广告浮层所在的窗口 */
-    private fun scanAllWindows(): ScanResult {
+    private fun scanAllWindows(activeRoot: AccessibilityNodeInfo, targets: Set<String>): ScanResult {
         val merged = ScanResult()
         val roots = ArrayList<AccessibilityNodeInfo>()
         try {
             for (w in windows) {
                 val r = w.root ?: continue
                 val rp = r.packageName?.toString() ?: continue
-                if (rp != packageName && rp in Prefs.getTargetPackages(this)) roots.add(r)
+                if (rp in targets) roots.add(r)
             }
         } catch (_: Exception) {
         }
-        if (roots.isEmpty()) rootInActiveWindow?.let { roots.add(it) }
-        for (r in roots) {
-            val f = findAdSignature(r, WINDOW_NODE_LIMIT)
-            if (merged.countdownSec < 0) {
-                merged.countdownSec = f.countdownSec
-                merged.countdownText = f.countdownText
-            }
-            if (!merged.adChip && f.adChip) {
-                merged.adChip = true
-                merged.adChipText = f.adChipText
-            }
-            if (!merged.unlocked && f.unlocked) {
-                merged.unlocked = true
-                merged.unlockText = f.unlockText
-            }
-            if (!merged.promoAd && f.promoAd) {
-                merged.promoAd = true
-                merged.promoAdText = f.promoAdText
-            }
-            if (!merged.sheet && f.sheet) merged.sheet = true
-            if (!merged.lockedToast && f.lockedToast) merged.lockedToast = true
-            if (!merged.mallPromoAd && f.mallPromoAd) merged.mallPromoAd = true
-            merged.textNodeCount += f.textNodeCount
-            if (merged.skipNode == null) merged.skipNode = f.skipNode
-            if (merged.backBounds == null) merged.backBounds = f.backBounds
-        }
+        if (roots.isEmpty()) roots.add(activeRoot)
+        for (r in roots) merged.mergeFrom(findAdSignature(r, WINDOW_NODE_LIMIT))
         return merged
     }
 
-    private class ScanResult {
+    internal class ScanResult {
         var countdownSec: Int = -1
         var countdownText: String? = null   // 触发倒计时识别的原始文字（诊断用）
         var countdownUnknown: Boolean = false // 只匹配到倒计时尾部文案（数字拆到别的节点且未配对到）：锁定但剩余秒数未知
@@ -518,6 +391,32 @@ class AdSkipService : AccessibilityService() {
         var mallPromoAd: Boolean = false    // 商城推广卡片广告特征（可读文字极少，含"商城好物省心选"）
         var skipNode: AccessibilityNodeInfo? = null
         var backBounds: Rect? = null // 推广页左上角「返回」文字位置：上滑无效时按坐标点按退出
+
+        fun mergeFrom(f: ScanResult) {
+            countdownUnknown = countdownUnknown || f.countdownUnknown
+            if (f.countdownSec > countdownSec) {
+                countdownSec = f.countdownSec
+                countdownText = f.countdownText
+            }
+            if (!adChip && f.adChip) {
+                adChip = true
+                adChipText = f.adChipText
+            }
+            if (!unlocked && f.unlocked) {
+                unlocked = true
+                unlockText = f.unlockText
+            }
+            if (!promoAd && f.promoAd) {
+                promoAd = true
+                promoAdText = f.promoAdText
+            }
+            if (!sheet && f.sheet) sheet = true
+            if (!lockedToast && f.lockedToast) lockedToast = true
+            if (!mallPromoAd && f.mallPromoAd) mallPromoAd = true
+            textNodeCount += f.textNodeCount
+            if (skipNode == null) skipNode = f.skipNode
+            if (backBounds == null) backBounds = f.backBounds
+        }
     }
 
     private fun findAdSignature(root: AccessibilityNodeInfo, nodeLimit: Int): ScanResult {
@@ -686,71 +585,53 @@ class AdSkipService : AccessibilityService() {
 
     // ------------------------------------------------------------------ 广告决策
 
-    private fun handleInTarget(found: ScanResult, now: Long) {
+    internal fun handleInTarget(found: ScanResult, now: Long) {
         lastScan = found
 
-        // 画面型广告兜底（可选功能，默认关闭）：
-        // 屏幕连续读不到任何文字节点，且无任何已知广告特征时，判定为画面型广告并尝试上滑。
-        // 限额：8 秒确认 + 5 分钟内最多 2 次，防止误翻连环。
-        if (Prefs.isVisualAdFallbackEnabled(this)) {
-            val emptyish = found.textNodeCount == 0 || found.mallPromoAd
-            if (emptyish) {
-                lastEmptySeenAt = now
-                if (emptySinceAt == 0L) {
-                    emptySinceAt = now
-                    appendLog("屏幕几乎读不到文字，开始计时（5 秒后自动尝试上滑）")
-                }
-            } else if (now - lastEmptySeenAt > EMPTY_BLIP_GRACE_MS) {
-                // 读到文字且持续超过宽限期，计时清零（避免界面重绘的瞬时节点打断判定）
-                emptySinceAt = 0L
+        val hasCountdown = found.countdownSec >= 0 || found.countdownUnknown
+        val adContext = found.adChip || found.promoAd
+        val hasAd = hasCountdown || adContext || found.unlocked || found.lockedToast
+
+        // 空屏计时可容忍短暂重绘，只有当前仍为空屏且无其他广告信号时才允许触发。
+        val visualEnabled = Prefs.isVisualAdFallbackEnabled(this)
+        if (!visualEnabled || hasAd || mode != Mode.IDLE) emptyScreen.reset()
+        else if ((found.textNodeCount == 0 || found.mallPromoAd) && emptyScreen.observe(now)) {
+            val windowStart = now - EMPTY_FLIP_WINDOW_MS
+            while (emptyFlipTimes.isNotEmpty() && emptyFlipTimes.first() < windowStart) {
+                emptyFlipTimes.removeFirst()
             }
-            if (emptySinceAt != 0L) {
-                val windowStart = now - EMPTY_FLIP_WINDOW_MS
-                while (emptyFlipTimes.isNotEmpty() && emptyFlipTimes.first() < windowStart) {
-                    emptyFlipTimes.removeFirst()
-                }
-                if (now - emptySinceAt >= EMPTY_TREE_CONFIRM_MS &&
-                    emptyFlipTimes.size < EMPTY_FLIP_MAX &&
-                    now - lastUserTouchAt >= USER_TOUCH_QUIET_MS &&
-                    mode == Mode.IDLE
-                ) {
-                    emptyFlipTimes.addLast(now)
-                    emptySinceAt = now
-                    // 空屏一律上部起手：整屏无文字的多为直播/画面型广告，
-                    // 下半屏常是商品面板或直播手势区，从下部起手会被拦截
-                    lastSheetLikely = true
-                    // 上滑 2 次仍翻不出去的空屏（无文字的直播/推广页，手势被画面
-                    // 或商品墙吸收）：改按系统返回键，等效「返回」按钮且不依赖
-                    // 可读文字。每个限流窗口最多一次，防止连续后退误退出剧情
-                    if (emptyFlipTimes.size >= 3 && now - lastEmptyBackAt > EMPTY_FLIP_WINDOW_MS) {
-                        lastEmptyBackAt = now
-                        retryCount++
-                        cooldownUntil = now + AFTER_SWIPE_COOLDOWN_MS
-                        val n = skipCount.value + 1
-                        skipCount.value = n
-                        Prefs.setSkipCount(this, n)
-                        appendLog("空屏上滑 ${emptyFlipTimes.size - 1} 次仍未翻出，改按系统返回键退出推广页")
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                        publishAfterDecision(now)
-                        return
-                    }
-                    appendLog(
-                        "屏幕几乎读不到文字，疑似画面型广告（" +
-                                (if (found.mallPromoAd) "商城推广卡片" else "空屏") + "），尝试上滑"
-                    )
-                    attemptSkip(null, "画面型广告兜底", countdownVisible = false)
+            if (emptyFlipTimes.size < EMPTY_FLIP_MAX &&
+                now - lastUserTouchAt >= USER_TOUCH_QUIET_MS
+            ) {
+                emptyFlipTimes.addLast(now)
+                emptyScreen.reset()
+                // 空屏一律上部起手：整屏无文字的多为直播/画面型广告，
+                // 下半屏常是商品面板或直播手势区，从下部起手会被拦截
+                lastSheetLikely = true
+                // 上滑 2 次仍翻不出去的空屏（无文字的直播/推广页，手势被画面
+                // 或商品墙吸收）：改按系统返回键，等效「返回」按钮且不依赖
+                // 可读文字。每个限流窗口最多一次，防止连续后退误退出剧情
+                if (emptyFlipTimes.size >= 3 && now - lastEmptyBackAt > EMPTY_FLIP_WINDOW_MS) {
+                    lastEmptyBackAt = now
+                    retryCount++
+                    cooldownUntil = now + AFTER_SWIPE_COOLDOWN_MS
+                    recordSkip()
+                    appendLog("空屏上滑 ${emptyFlipTimes.size - 1} 次仍未翻出，改按系统返回键退出推广页")
+                    performGlobalAction(GLOBAL_ACTION_BACK)
                     publishAfterDecision(now)
                     return
                 }
+                appendLog(
+                    "屏幕几乎读不到文字，疑似画面型广告（" +
+                            (if (found.mallPromoAd) "商城推广卡片" else "空屏") + "），尝试上滑"
+                )
+                attemptSkip(null, "画面型广告兜底", countdownVisible = false)
+                publishAfterDecision(now)
+                return
             }
         }
 
-        val hasCountdown = found.countdownSec >= 0 || found.countdownUnknown
-        // 广告上下文：右上角「广告」角标，或推广类广告特征
-        // （直播购物：直播中/讲解中/已售N件；游戏广告：点击进入游戏 等）
-        val adContext = found.adChip || found.promoAd
         val adContextText = found.adChipText ?: found.promoAdText ?: "广告"
-        val hasAd = hasCountdown || adContext || found.unlocked || found.lockedToast
 
         // 屏幕上既无倒计时也无「广告」角标：广告已结束（或本来就没有），复位
         if (!hasAd) {
@@ -768,7 +649,7 @@ class AdSkipService : AccessibilityService() {
             return
         }
         lastAdSeenAt = now
-        if (found.unlocked) lastUnlockSeenAt = now
+        if (!adContext) chipFirstSeenAt = 0L
         // 进入翻页流程后（FALLBACK）一律用「上部起手」：直播购物类整屏广告的
         // 下半屏常是商品面板/直播手势区，从下部起手容易被拦截；倒计时结束
         // 的翻页走 COUNTING 路径不受影响，保持原有的下部起手
@@ -838,8 +719,7 @@ class AdSkipService : AccessibilityService() {
                     // 部分广告的创意文字（直播中/点击进入游戏等）由广告SDK绘制、
                     // 读不到文字节点，这行提示往往是唯一可靠的信号；
                     // 闪断宽限：短暂读不到不清零，避免界面重绘打断连续计时
-                    if (now - lastUnlockSeenAt > UNLOCK_BLINK_GRACE_MS) unlockSinceAt = now
-                    if (now - unlockSinceAt >= HINT_ONLY_CONFIRM_MS) {
+                    if (unlockHint.observe(now)) {
                         mode = Mode.FALLBACK
                         if (fallbackSinceAt == 0L) fallbackSinceAt = now
                         deadlineAt = now
@@ -853,7 +733,9 @@ class AdSkipService : AccessibilityService() {
                 if (hasCountdown) {
                     // 铁律：倒计时文字在屏幕上 = 只等待，绝不做任何动作
                     lastCountdownSeenAt = now
-                    if (!countingUnknownSec) {
+                    if (countingUnknownSec && found.countdownSec >= 0) {
+                        enterCounting(now, found)
+                    } else if (found.countdownSec >= 0) {
                         val candidate = computeDeadline(now, found.countdownSec)
                         if (now >= deadlineAt || candidate < deadlineAt) {
                             // 到点但文字仍在 = 计时偏早，以屏幕上的最新秒数顺延
@@ -933,7 +815,7 @@ class AdSkipService : AccessibilityService() {
         // 硬超时兜底：即使提示文字卡死不动，最多再多等 15 秒也强制执行
         hardDeadlineAt = now + (sec + 15) * 1000L + Prefs.getExtraDelayMs(this)
         lastCountdownSeenAt = now
-        unlockSinceAt = 0L
+        unlockHint.reset()
         scheduleDeadlineKick(deadlineAt - now)
         if (first) {
             if (countingUnknownSec) {
@@ -951,7 +833,7 @@ class AdSkipService : AccessibilityService() {
                     // 秒数未知：不显示具体倒计时数字，按"稍后自动上滑"提示
                     publishState(State.AD_FALLBACK, -1)
                 } else {
-                    val remain = ((deadlineAt - now) / 1000L).toInt() + 1
+                    val remain = ((deadlineAt - now + 999L).coerceAtLeast(0) / 1000L).toInt()
                     publishState(State.AD_COUNTDOWN, remain)
                 }
             }
@@ -1015,9 +897,7 @@ class AdSkipService : AccessibilityService() {
         val gap = if (fastRetry) FAST_RETRY_GAP_MS else RETRY_GAP_MS
         deadlineAt = SystemClock.elapsedRealtime() + gap
         scheduleDeadlineKick(gap)
-        val n = skipCount.value + 1
-        skipCount.value = n
-        Prefs.setSkipCount(this, n)
+        recordSkip()
     }
 
     /**
@@ -1046,11 +926,14 @@ class AdSkipService : AccessibilityService() {
             }
         }, null)
         if (!dispatched) appendLog("「返回」点按派发失败")
-        val n = skipCount.value + 1
-        skipCount.value = n
-        Prefs.setSkipCount(this, n)
+        recordSkip()
         deadlineAt = SystemClock.elapsedRealtime() + FAST_RETRY_GAP_MS
         scheduleDeadlineKick(FAST_RETRY_GAP_MS)
+    }
+
+    private fun recordSkip() {
+        skipCount.value += 1
+        Prefs.setSkipCount(this, skipCount.value)
     }
 
     private fun swipeUp(reason: String) {
@@ -1118,21 +1001,21 @@ class AdSkipService : AccessibilityService() {
     fun onFeedbackTapped(source: FeedbackSource = FeedbackSource.OVERLAY): Boolean {
         val now = SystemClock.elapsedRealtime()
         // 冷却 8 秒 + 进行中保护（截图抓取中/等描述中都不允许再触发）：防误触反复弹窗
-        if (feedbackBusy || pendingActive || now - lastReportAt < 8000L) return false
+        if (capturing != null || pending != null || now - lastReportAt < 8000L) return false
         lastReportAt = now
-        feedbackBusy = true
+        capturing = now
         feedbackSource = source
-        mainHandler.post { captureReport() }
+        mainHandler.post { captureReport(now) }
         return true
     }
 
-    private fun captureReport() {
+    private fun captureReport(id: Long) {
         feedbackOverlay.setAlpha(0f)
         appendLog("收到一键反馈，正在抓取当前页面…")
         // 兜底：截图回调迟迟不返回则放弃本次（晚到的回调会被 onShotReady 忽略）
         mainHandler.postDelayed({
-            if (feedbackBusy) {
-                feedbackBusy = false
+            if (capturing == id) {
+                capturing = null
                 feedbackOverlay.setAlpha(1f)
                 appendLog("反馈抓取超时，已取消")
             }
@@ -1158,18 +1041,18 @@ class AdSkipService : AccessibilityService() {
                                     } catch (_: Exception) {
                                     }
                                 }
-                                onShotReady(soft)
+                                onShotReady(id, soft)
                             }
 
                             override fun onFailure(errorCode: Int) {
                                 appendLog("截图失败（错误码 $errorCode），可填写文字描述反馈")
-                                onShotReady(null)
+                                onShotReady(id, null)
                             }
                         }
                     )
                 } catch (e: Exception) {
                     appendLog("截图异常：${e.message}")
-                    onShotReady(null)
+                    onShotReady(id, null)
                 }
             } else {
                 // Android 11 以下：用 MediaProjection 常驻捕捉取最新一帧
@@ -1185,7 +1068,7 @@ class AdSkipService : AccessibilityService() {
                                     "屏幕截图已授权但取帧失败：${ScreenCapture.lastError ?: "未知原因"}（本次反馈不带截图）"
                             )
                         }
-                        onShotReady(bmp)
+                        onShotReady(id, bmp)
                     }
                 }.start()
             }
@@ -1197,24 +1080,19 @@ class AdSkipService : AccessibilityService() {
      * 先固化识别快照与屏幕文字，再弹出描述输入页。
      * 必须在弹框前缓存——用户打字期间红果已转后台，提交时再读节点树会拿不到目标 App 的窗口。
      */
-    private fun onShotReady(bmp: Bitmap?) {
-        if (!feedbackBusy) return // 截图阶段已超时取消，忽略晚到的回调
-        feedbackBusy = false
-        pendingScan = lastScan
-        pendingScreenTexts = dumpVisibleTexts(40)
-        pendingShot = bmp
-        pendingActive = true
+    private fun onShotReady(id: Long, bmp: Bitmap?) {
+        if (capturing != id) {
+            bmp?.recycle()
+            return
+        }
+        capturing = null
+        pending = PendingFeedback(id, bmp, lastScan, dumpVisibleTexts(40))
         feedbackOverlay.setAlpha(1f)
-        // 兜底：输入页开着一直无人操作，5 分钟后自动放弃，防截图 Bitmap 常驻内存、状态悬挂
-        mainHandler.postDelayed({
-            if (pendingActive) {
-                clearPending()
-                appendLog("反馈描述长时间未提交，本次反馈已自动放弃")
-            }
-        }, 5 * 60 * 1000L)
+        mainHandler.postDelayed(expireFeedback, 5 * 60 * 1000L)
         try {
             startActivity(
                 Intent(this, FeedbackInputActivity::class.java)
+                    .putExtra(EXTRA_REPORT_ID, id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: Exception) {
@@ -1226,21 +1104,15 @@ class AdSkipService : AccessibilityService() {
 
     /** 合并用户描述，按构建配置分享或提交。 */
     private fun submitPendingInternal(note: String) {
-        if (!pendingActive) return
-        val bmp = pendingShot
-        val scan = pendingScan
-        val texts = pendingScreenTexts
+        val report = pending ?: return
         clearPending()
-        val trimmed = note.trim()
-        appendLog(if (trimmed.isEmpty()) "提交反馈（未填写描述）" else "提交反馈，用户描述：$trimmed")
-        finishReport(bmp, trimmed, scan, texts)
+        appendLog("已确认生成反馈")
+        finishReport(report.shot, note.trim(), report.scan, report.texts)
     }
 
     private fun clearPending() {
-        pendingActive = false
-        pendingShot = null
-        pendingScan = null
-        pendingScreenTexts = emptyList()
+        mainHandler.removeCallbacks(expireFeedback)
+        pending = null
     }
 
     private fun finishReport(bmp: Bitmap?, note: String, scanSnapshot: ScanResult?, screenTexts: List<String>) {
@@ -1259,16 +1131,7 @@ class AdSkipService : AccessibilityService() {
                 }
             }
             appendLog("反馈已生成：${txtFile.name}${if (imgFile != null) "（含截图）" else "（无截图）"}")
-            if (BuildConfig.SERVER.isEmpty()) {
-                shareReport(txtFile, imgFile)
-            } else {
-                // Only send to the configured backend. Never fall back to another destination.
-                uploadReport("${BuildConfig.SERVER}/report", imgFile, txtFile) { ok ->
-                    feedbackOverlay.flashResult(ok)
-                    val message = if (ok) R.string.toast_feedback_sent else R.string.toast_feedback_failed
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-            }
+            shareReport(txtFile, imgFile)
         } catch (e: Exception) {
             appendLog("反馈生成失败：${e.message}")
             Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
@@ -1305,7 +1168,6 @@ class AdSkipService : AccessibilityService() {
 
     /**
      * 生成反馈文本：用户描述 + 设备信息 + 识别快照 + 屏幕可见文字 + 最近日志。
-     * 描述行放在最前面（标题后第一行），云端列表摘要取正文前 160 字，这样摘要能直接带出描述。
      */
     private fun buildReportText(note: String, scanSnapshot: ScanResult?, screenTexts: List<String>): String {
         val sb = StringBuilder()
@@ -1397,57 +1259,19 @@ class AdSkipService : AccessibilityService() {
         return out.toList()
     }
 
-    /** 可选：把反馈 POST 到自定义服务器（multipart：report 文本 + screenshot 图片） */
-    private fun uploadReport(url: String, img: File?, txt: File, onResult: (Boolean) -> Unit) {
-        Thread {
-            val ok = try {
-                val boundary = "----hongguo" + System.currentTimeMillis()
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 4000
-                    readTimeout = 30000
-                    setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-                    // 已登录账号时关联报告来源（未登录则匿名，同样可用）
-                    val tok = Prefs.getAuthToken(this@AdSkipService)
-                    if (tok.isNotBlank()) setRequestProperty("X-Auth-Token", tok)
-                }
-                DataOutputStream(conn.outputStream).use { out ->
-                    out.writeBytes("--$boundary\r\n")
-                    out.writeBytes("Content-Disposition: form-data; name=\"report\"\r\n\r\n")
-                    out.write(txt.readText().toByteArray(Charsets.UTF_8))
-                    out.writeBytes("\r\n")
-                    if (img != null && img.exists()) {
-                        out.writeBytes("--$boundary\r\n")
-                        out.writeBytes("Content-Disposition: form-data; name=\"screenshot\"; filename=\"${img.name}\"\r\n")
-                        out.writeBytes("Content-Type: image/png\r\n\r\n")
-                        img.inputStream().use { it.copyTo(out) }
-                        out.writeBytes("\r\n")
-                    }
-                    out.writeBytes("--$boundary--\r\n")
-                }
-                val code = conn.responseCode
-                conn.disconnect()
-                mainHandler.post { appendLog("反馈上传完成（HTTP $code）") }
-                code in 200..299
-            } catch (e: Exception) {
-                mainHandler.post { appendLog("反馈上传失败：${e.message}") }
-                false
-            }
-            mainHandler.post { onResult(ok) }
-        }.start()
-    }
-
     private fun resetToIdle(msg: String? = null) {
         if (msg != null) appendLog(msg)
+        if (mode != Mode.IDLE) mainHandler.removeCallbacks(kicker)
         mode = Mode.IDLE
         deadlineAt = 0L
         hardDeadlineAt = 0L
         fallbackSinceAt = 0L
         retryCount = 0
         chipFirstSeenAt = 0L
-        unlockSinceAt = 0L
-        emptySinceAt = 0L
+        unlockHint.reset()
+        emptyScreen.reset()
+        lastAdSeenAt = 0L
+        lastCountdownSeenAt = 0L
         lockToastSeenAt = 0L
         countingUnknownSec = false
     }
@@ -1533,7 +1357,7 @@ class AdSkipService : AccessibilityService() {
     private fun appendLog(msg: String) {
         val line = tsFormat.format(Date()) + "  " + msg
         logs.value = (logs.value + line).takeLast(120)
-        // logcat 镜像：便于 adb 远程排查/模拟器实测（logcat -s AdSkip）
-        android.util.Log.i("AdSkip", msg)
+        // logcat 镜像：便于 adb 远程排查/模拟器实测（logcat -s HongGuoQingTiao）
+        if (BuildConfig.DEBUG) android.util.Log.i("HongGuoQingTiao", msg)
     }
 }

@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -54,7 +54,9 @@ class MainActivityTest {
         icon.draw(Canvas(image))
         val previews = File("build/previews").apply { mkdirs() }
         File(previews, "launcher.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        assertTrue(image.getPixel(160, 160) != 0)
+        assertEquals(controller.get().getColor(R.color.icon_tile), image.getPixel(160, 32))
+        val center = image.getPixel(160, 160)
+        assertTrue(android.graphics.Color.red(center) > android.graphics.Color.green(center) + 60)
         image.recycle()
         controller.pause().stop().destroy()
     }
@@ -79,7 +81,9 @@ class MainActivityTest {
         assertFalse(Prefs.isVisualAdFallbackEnabled(activity))
         nav.selectedItemId = R.id.navTools
         render(activity, "tools")
-        assertEquals(BuildConfig.SERVER.isNotEmpty(), activity.findViewById<View>(R.id.cardAccount).isVisible)
+        assertTrue(activity.findViewById<View>(R.id.btnCheckUpdate).isShown)
+        activity.findViewById<View>(R.id.btnReleases).performClick()
+        assertEquals(GitHubReleases.PAGE, shadowOf(activity).nextStartedActivity.dataString)
         activity.findViewById<MaterialSwitch>(R.id.switchFeedback).performClick()
         controller.recreate()
         val restored = controller.get()

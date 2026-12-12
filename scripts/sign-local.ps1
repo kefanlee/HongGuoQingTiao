@@ -6,14 +6,14 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This helper uses Windows DPAPI.' }
 $metadata = Get-Content -Raw -LiteralPath (Join-Path $ReleaseDir 'output-metadata.json') | ConvertFrom-Json
-if ($metadata.applicationId -ne 'com.hongguo.qingtiao' -or $metadata.elements.Count -ne 1) {
+if ($metadata.applicationId -ne 'com.kefanlee.hongguoqingtiao' -or $metadata.elements.Count -ne 1) {
     throw 'Expected a single QingTiao APK.'
 }
 $entry = $metadata.elements[0]
 $inputApk = (Resolve-Path -LiteralPath (Join-Path $ReleaseDir $entry.outputFile)).Path
 $dist = New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot '..\dist')
-$outputApk = Join-Path $dist.FullName "QingTiao-$($entry.versionName).apk"
-$homeDir = Join-Path $env:USERPROFILE 'AppData\Local\HongguoDev\signing'
+$outputApk = Join-Path $dist.FullName "HongGuoQingTiao-$($entry.versionName).apk"
+$homeDir = Join-Path $env:USERPROFILE 'AppData\Local\HongguoDev\signing\HongGuoQingTiao'
 $keyFile = Join-Path $homeDir 'qingtiao.p12'
 $protectedPass = Join-Path $homeDir 'qingtiao.dpapi'
 $tools = Join-Path $env:ANDROID_HOME 'build-tools\34.0.0'
@@ -34,7 +34,7 @@ try {
         $env:QINGTIAO_LOCAL_PASS = [Convert]::ToBase64String($random)
         ConvertTo-SecureString -String $env:QINGTIAO_LOCAL_PASS -AsPlainText -Force |
             ConvertFrom-SecureString | Set-Content -LiteralPath $protectedPass -Encoding ascii
-        & $keyTool -genkeypair -alias qingtiao -keystore $keyFile -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=QingTiao Local Development' -storepass:env QINGTIAO_LOCAL_PASS -noprompt
+        & $keyTool -genkeypair -alias qingtiao -keystore $keyFile -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=kefanlee, OU=HongGuoQingTiao' -storepass:env QINGTIAO_LOCAL_PASS -noprompt
         if ($LASTEXITCODE) { throw 'Key generation failed.' }
     } else {
         $pass = Get-Content -LiteralPath $protectedPass | ConvertTo-SecureString

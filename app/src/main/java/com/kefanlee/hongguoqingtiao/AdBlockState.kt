@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.content.Context
 import java.text.SimpleDateFormat
@@ -19,10 +19,12 @@ object AdBlockState {
     /** 最近拦截记录（倒序，最多 12 条） */
     val recent = MutableStateFlow<List<String>>(emptyList())
 
+    @Synchronized
     fun load(ctx: Context) {
         blockedCount.value = Prefs.getAdBlockBlockedCount(ctx)
     }
 
+    @Synchronized
     fun onBlocked(ctx: Context, host: String) {
         val n = blockedCount.value + 1
         blockedCount.value = n
@@ -31,10 +33,12 @@ object AdBlockState {
         if (n % 10 == 0) Prefs.setAdBlockBlockedCount(ctx, n)
     }
 
+    @Synchronized
     fun persist(ctx: Context) {
         Prefs.setAdBlockBlockedCount(ctx, blockedCount.value)
     }
 
+    @Synchronized
     fun reset(ctx: Context) {
         blockedCount.value = 0
         recent.value = emptyList()

@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.content.Intent
 import android.os.Build
@@ -28,6 +28,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.net.InetAddress
@@ -41,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private var switchAdBlock: MaterialSwitch? = null
     private var adBlockStatus: TextView? = null
     private var updatingAdBlockSwitch = false
+    private var adBlockCheck: Job? = null
 
     private val vpnConsentLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -100,19 +103,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         setupNavigation(savedInstanceState)
+        UpdateChecker(this).bind()
         findViewById<TextView>(R.id.version).text =
             getString(R.string.version_label, BuildConfig.VERSION_NAME)
-        if (BuildConfig.SERVER.isNotEmpty()) {
-            setupAccount()
-            findViewById<TextView>(R.id.feedbackDetail).text =
-                getString(R.string.backend_detail, BuildConfig.SERVER)
-            findViewById<TextView>(R.id.footer).text =
-                getString(R.string.cloud_footer, BuildConfig.SERVER)
-            if (savedInstanceState == null && intent.getBooleanExtra("auto_update", false)) {
-                UpdateChecker.downloadLatest(this)
-            }
-        }
-
         val statusPill = findViewById<TextView>(R.id.statusPill)
         val stateText = findViewById<TextView>(R.id.stateText)
         val countText = findViewById<TextView>(R.id.countText)
@@ -241,7 +234,7 @@ class MainActivity : AppCompatActivity() {
             showAdBlockDomainsDialog()
         }
 
-        // 一键截图上报缺陷：与红果内悬浮反馈点同一流程，界面里随时可触发
+        // 一键生成截图反馈：与红果内悬浮反馈点同一流程，界面里随时可触发
         findViewById<Button>(R.id.btnQuickReport).setOnClickListener {
             when {
                 AdSkipService.requestFeedback() ->
@@ -381,152 +374,6 @@ class MainActivity : AppCompatActivity() {
             { getString(R.string.fallback_value, it + 1) }, { Prefs.setFallbackWaitMs(this, (it + 1) * 1000) })
     }
 
-    private fun setupAccount() {
-        findViewById<View>(R.id.cardAccount).isVisible = true
-        findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener { UpdateChecker.check(this, silent = false) }
-        // ---- 账号（可选）：注册/登录后反馈自动关联邮箱，不注册不影响使用 ----
-        val editAccEmail = findViewById<EditText>(R.id.editAccEmail)
-        val editAccPass = findViewById<EditText>(R.id.editAccPass)
-        val editAccCode = findViewById<EditText>(R.id.editAccCode)
-        val btnSendCode = findViewById<Button>(R.id.btnSendCode)
-        val btnAccLogin = findViewById<Button>(R.id.btnAccLogin)
-        val btnAccLogout = findViewById<Button>(R.id.btnAccLogout)
-        val textAccStatus = findViewById<TextView>(R.id.textAccStatus)
-        val boxAccForm = findViewById<LinearLayout>(R.id.boxAccForm)
-        val cardLogs = findViewById<View>(R.id.cardLogs)
-
-        fun refreshAccountUi() {
-            val email = Prefs.getAuthEmail(this)
-            val isAdmin = Prefs.getAuthRole(this) == "admin"
-            if (email.isNotBlank()) {
-                textAccStatus.text = if (isAdmin) {
-                    getString(R.string.account_logged_admin_fmt, email)
-                } else {
-                    getString(R.string.account_logged_fmt, email)
-                }
-                boxAccForm.visibility = View.GONE
-                btnAccLogout.visibility = View.VISIBLE
-            } else {
-                textAccStatus.setText(R.string.account_hint)
-                boxAccForm.visibility = View.VISIBLE
-                btnAccLogout.visibility = View.GONE
-            }
-            cardLogs.isVisible = isAdmin
-        }
-        refreshAccountUi()
-
-        // 已登录时后台刷新角色：服务端角色变更（如被提升为管理员）后下次打开即生效
-        if (Prefs.getAuthToken(this).isNotBlank()) {
-            Thread {
-                val me = AccountApi.me(this)
-                if (me != null) {
-                    Prefs.setAuthRole(this, me.role)
-                    runOnUiThread { refreshAccountUi() }
-                }
-            }.start()
-        }
-
-        // ---- 登录 / 注册：两种模式分开，各自独立的按钮与字段 ----
-        val toggleAccMode = findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.toggleAccMode)
-        fun isRegisterMode() = toggleAccMode.checkedButtonId == R.id.btnModeReg
-        fun applyAccMode() {
-            val reg = isRegisterMode()
-            editAccCode.visibility = if (reg) View.VISIBLE else View.GONE
-            btnSendCode.visibility = if (reg) View.VISIBLE else View.GONE
-            btnAccLogin.text = getString(if (reg) R.string.account_mode_reg else R.string.account_mode_login)
-        }
-        toggleAccMode.addOnButtonCheckedListener { _, _, _ -> applyAccMode() }
-        applyAccMode()
-
-        btnSendCode.setOnClickListener {
-            val email = editAccEmail.text.toString().trim()
-            if (email.isBlank()) {
-                Toast.makeText(this, R.string.account_need_email, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            btnSendCode.isEnabled = false
-            Thread {
-                val r = AccountApi.sendCode(this, email)
-                runOnUiThread {
-                    btnSendCode.isEnabled = true
-                    if (r.ok) {
-                        Toast.makeText(this, R.string.account_code_sent, Toast.LENGTH_LONG).show()
-                    } else {
-                        val hint = if (r.error == "smtp_not_configured") {
-                            getString(R.string.account_smtp_missing_short)
-                        } else r.error
-                        Toast.makeText(this, getString(R.string.account_fail_fmt, hint), Toast.LENGTH_LONG).show()
-                    }
-                }
-            }.start()
-        }
-
-        btnAccLogin.setOnClickListener {
-            val email = editAccEmail.text.toString().trim()
-            val pass = editAccPass.text.toString()
-            if (email.isBlank() || pass.isBlank()) {
-                Toast.makeText(this, R.string.account_need_email_pass, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val registerMode = isRegisterMode()
-            if (registerMode && editAccCode.text.toString().trim().isBlank()) {
-                Toast.makeText(this, R.string.account_need_fill, Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            val verificationCode = editAccCode.text.toString().trim()
-            btnAccLogin.isEnabled = false
-            Thread {
-                val result = if (registerMode) {
-                    AccountApi.register(this, email, pass, verificationCode)
-                } else {
-                    AccountApi.login(this, email, pass)
-                }
-                runOnUiThread {
-                    btnAccLogin.isEnabled = true
-                    when {
-                        result.ok && result.token != null -> {
-                            Prefs.setAuth(this, email, result.token, result.role ?: "user")
-                            refreshAccountUi()
-                            Toast.makeText(
-                                this,
-                                if (registerMode) R.string.account_reg_ok else R.string.account_login_ok,
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        // 登录模式：账号不存在或密码错误
-                        result.error == "invalid" ->
-                            Toast.makeText(this, R.string.account_login_fail_hint, Toast.LENGTH_LONG).show()
-                        // 注册模式：邮箱已被注册
-                        result.error == "email_taken" ->
-                            Toast.makeText(this, R.string.account_email_taken_hint, Toast.LENGTH_LONG).show()
-                        result.error == "bad_code" -> {
-                            // 输错后清空，提示只认最新一封邮件里的 6 位数字
-                            editAccCode.setText("")
-                            val msg = if (result.remaining in 1..99) {
-                                getString(R.string.account_bad_code_fmt, result.remaining)
-                            } else {
-                                getString(R.string.account_bad_code)
-                            }
-                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        }
-                        result.error == "smtp_not_configured" ->
-                            Toast.makeText(this, R.string.account_smtp_missing, Toast.LENGTH_LONG).show()
-                        result.error == "disabled" ->
-                            Toast.makeText(this, getString(R.string.account_fail_fmt, getString(R.string.account_disabled)), Toast.LENGTH_LONG).show()
-                        else ->
-                            Toast.makeText(this, getString(R.string.account_fail_fmt, result.error), Toast.LENGTH_LONG).show()
-                    }
-                }
-            }.start()
-        }
-
-        btnAccLogout.setOnClickListener {
-            Prefs.clearAuth(this)
-            refreshAccountUi()
-            Toast.makeText(this, R.string.account_logout_ok, Toast.LENGTH_SHORT).show()
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         refreshTargetsText(findViewById(R.id.targetsText))
@@ -542,12 +389,6 @@ class MainActivity : AppCompatActivity() {
             VpnService.prepare(this) == null
         ) {
             AdBlockVpnService.start(this)
-        }
-        if (BuildConfig.SERVER.isEmpty()) return
-        // 静默检查更新：发现新版本时不再弹窗，只把按钮文案改为「发现新版本…（点此更新）」
-        UpdateChecker.check(this, silent = true) { version ->
-            findViewById<Button>(R.id.btnCheckUpdate).text =
-                getString(R.string.update_available_fmt, version)
         }
     }
 
@@ -674,15 +515,16 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.adBlockDetail).text = if (active) {
             getString(R.string.block_count, AdBlockState.blockedCount.value)
         } else getString(R.string.block_detail)
+        val latest = AdBlockState.recent.value.firstOrNull()
         tv.text = when {
-            !Prefs.isAdBlockEnabled(this) || !AdBlockState.running.value ->
+            !active ->
                 getString(R.string.adblock_status_off)
-            AdBlockState.recent.value.isEmpty() ->
+            latest == null ->
                 getString(R.string.adblock_status_on_none)
             else -> getString(
                 R.string.adblock_status_on_fmt,
                 AdBlockState.blockedCount.value,
-                AdBlockState.recent.value.first()
+                latest
             )
         }
     }
@@ -719,13 +561,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             Prefs.setAdBlockEnabled(this, true)
             AdBlockVpnService.start(this)
-            AdBlockState.load(this)
             renderAdBlockStatus()
             verifyAdBlockStarted()
         }
     }
 
     private fun disableAdBlock() {
+        adBlockCheck?.cancel()
         Prefs.setAdBlockEnabled(this, false)
         AdBlockVpnService.stop(this)
         renderAdBlockStatus()
@@ -733,16 +575,17 @@ class MainActivity : AppCompatActivity() {
 
     /** 启动后 3 秒自检：VPN 没建立成功（被其他 VPN 占用/系统拒绝）就把开关恢复 */
     private fun verifyAdBlockStarted() {
-        Handler(Looper.getMainLooper()).postDelayed({
+        adBlockCheck?.cancel()
+        adBlockCheck = lifecycleScope.launch {
+            delay(3000)
+            if (!Prefs.isAdBlockEnabled(this@MainActivity)) return@launch
             if (!AdBlockState.running.value) {
-                Prefs.setAdBlockEnabled(this, false)
+                Prefs.setAdBlockEnabled(this@MainActivity, false)
                 setAdBlockSwitch(false)
-                renderAdBlockStatus()
-                Toast.makeText(this, R.string.adblock_start_fail, Toast.LENGTH_LONG).show()
-            } else {
-                renderAdBlockStatus()
+                Toast.makeText(this@MainActivity, R.string.adblock_start_fail, Toast.LENGTH_LONG).show()
             }
-        }, 3000)
+            renderAdBlockStatus()
+        }
     }
 
     /** 测试：广告域名应解析失败、内容域名应正常解析 */

@@ -1,10 +1,10 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.content.Context
 
 /** 轻量配置存储 */
 object Prefs {
-    private const val FILE = "adskip_prefs"
+    private const val FILE = "qingtiao_prefs"
 
     /** 红果短剧（红果免费短剧）官方包名 */
     const val DEFAULT_TARGET = "com.phoenix.read"
@@ -17,15 +17,10 @@ object Prefs {
 
     private const val KEY_TARGETS = "target_packages"
     private const val KEY_AUTO = "auto_swipe"
-    private const val KEY_OVERLAY = "overlay_status"
     private const val KEY_DELAY = "extra_delay_ms"
     private const val KEY_FALLBACK = "fallback_wait_ms"
     private const val KEY_COUNT = "skip_count"
     private const val KEY_FB_BTN = "feedback_button"
-    private const val KEY_AUTH_TOKEN = "auth_token"
-    private const val KEY_AUTH_EMAIL = "auth_email"
-    private const val KEY_AUTH_ROLE = "auth_role"
-    private const val KEY_LAST_NOTIFY_VER = "last_notify_ver"
     private const val KEY_FB_Y = "feedback_btn_y"
     private const val KEY_VISUAL_FALLBACK = "visual_ad_fallback"
     private const val KEY_ADBLOCK = "adblock_enabled"
@@ -44,11 +39,6 @@ object Prefs {
 
     fun setAutoSwipeEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(KEY_AUTO, v).apply()
-
-    fun isOverlayEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_OVERLAY, true)
-
-    fun setOverlayEnabled(ctx: Context, v: Boolean) =
-        sp(ctx).edit().putBoolean(KEY_OVERLAY, v).apply()
 
     fun getExtraDelayMs(ctx: Context) = sp(ctx).getInt(KEY_DELAY, 250)
 
@@ -100,39 +90,4 @@ object Prefs {
 
     fun setCustomAdDomains(ctx: Context, v: Set<String>) =
         sp(ctx).edit().putStringSet(KEY_ADBLOCK_CUSTOM, v).apply()
-
-    /** 云端账号（可选）：登录后反馈自动关联邮箱；不登录完全不影响使用 */
-    fun getAuthToken(ctx: Context): String =
-        sp(ctx).getString(KEY_AUTH_TOKEN, null) ?: ""
-
-    fun getAuthEmail(ctx: Context): String =
-        sp(ctx).getString(KEY_AUTH_EMAIL, null) ?: ""
-
-    fun setAuth(ctx: Context, email: String, token: String, role: String = "user") =
-        sp(ctx).edit()
-            .putString(KEY_AUTH_EMAIL, email)
-            .putString(KEY_AUTH_TOKEN, token)
-            .putString(KEY_AUTH_ROLE, role)
-            .apply()
-
-    /** 账号角色：admin=管理员（可见服务器地址设置与运行日志），其余为普通用户 */
-    fun getAuthRole(ctx: Context): String =
-        sp(ctx).getString(KEY_AUTH_ROLE, null) ?: ""
-
-    fun setAuthRole(ctx: Context, role: String) =
-        sp(ctx).edit().putString(KEY_AUTH_ROLE, role).apply()
-
-    fun clearAuth(ctx: Context) =
-        sp(ctx).edit()
-            .remove(KEY_AUTH_EMAIL)
-            .remove(KEY_AUTH_TOKEN)
-            .remove(KEY_AUTH_ROLE)
-            .apply()
-
-    /** 更新提醒去重：同版本只通知一次 */
-    fun getLastNotifyVer(ctx: Context): String =
-        sp(ctx).getString(KEY_LAST_NOTIFY_VER, null) ?: ""
-
-    fun setLastNotifyVer(ctx: Context, v: String) =
-        sp(ctx).edit().putString(KEY_LAST_NOTIFY_VER, v).apply()
 }

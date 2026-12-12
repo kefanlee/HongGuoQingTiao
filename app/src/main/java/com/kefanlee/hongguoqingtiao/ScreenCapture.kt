@@ -1,4 +1,4 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.content.Context
 import android.content.Intent
@@ -47,7 +47,7 @@ object ScreenCapture {
             val h = dm.heightPixels
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             val vd = p.createVirtualDisplay(
-                "adskip-capture",
+                "qingtiao-capture",
                 w,
                 h,
                 dm.densityDpi,

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HongguoAdSkipper"
+rootProject.name = "HongGuoQingTiao"
 include(":app")

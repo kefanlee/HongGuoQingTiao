@@ -3,32 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Private builds can opt into their own backend. The standalone APK has no upload destination.
-val server = providers.gradleProperty("hongguoServer").orNull.orEmpty().trimEnd('/')
-require(server.isBlank() || Regex("""https://[a-zA-Z0-9.-]+(:[0-9]+)?""").matches(server)) {
-    "hongguoServer must be an HTTPS origin, e.g. https://example.com"
-}
-
 // An ASCII-only path on the same drive works around JDK 17 test worker paths on Windows.
 providers.gradleProperty("qingTiaoBuildDir").orNull?.let { layout.buildDirectory.set(file(it)) }
 
 android {
-    if (server.isNotBlank()) {
-        listOf("debug", "release").forEach {
-            sourceSets.getByName(it).manifest.srcFile("src/backend/AndroidManifest.xml")
-        }
-    }
-
-    namespace = "com.hongguo.adskip"
+    namespace = "com.kefanlee.hongguoqingtiao"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.hongguo.qingtiao"
+        applicationId = "com.kefanlee.hongguoqingtiao"
         minSdk = 24
         targetSdk = 34
-        versionCode = 57
-        versionName = "1.37.0-dev.1"
-        buildConfigField("String", "SERVER", "\"${server.trim()}\"")
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     buildTypes {

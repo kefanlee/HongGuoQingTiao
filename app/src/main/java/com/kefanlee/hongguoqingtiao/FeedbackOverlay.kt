@@ -1,8 +1,7 @@
-package com.hongguo.adskip
+package com.kefanlee.hongguoqingtiao
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -46,30 +45,6 @@ class FeedbackOverlay {
     /** 抓取截图前把按钮临时隐藏，避免按钮出现在反馈截图里 */
     fun setAlpha(alpha: Float) {
         mainHandler.post { view?.alpha = alpha }
-    }
-
-    /**
-     * 提交结果反馈：小圆点短暂变绿显示 ✓（成功）或变红显示 !（失败）。
-     * Android 12+ 系统禁止后台应用弹 Toast，这是唯一可靠的提交确认方式。
-     */
-    fun flashResult(success: Boolean) {
-        mainHandler.post {
-            val v = view ?: return@post
-            try {
-                v.text = if (success) "✓" else "!"
-                (v.background as? GradientDrawable)?.setColor(
-                    if (success) 0xE62E9E5B.toInt() else 0xE6D0433C.toInt()
-                )
-                mainHandler.postDelayed({
-                    try {
-                        v.text = "反"
-                        (v.background as? GradientDrawable)?.setColor(0xB6D32840.toInt())
-                    } catch (_: Exception) {
-                    }
-                }, 2500L)
-            } catch (_: Exception) {
-            }
-        }
     }
 
     fun release() {
