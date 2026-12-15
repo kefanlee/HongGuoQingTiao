@@ -75,13 +75,11 @@ class SkipDecisionTest {
 
         val chip = ScanResult().apply { adChip = true }
         val chipPlanner = SkipPlanner()
-        // Even if manual waitMs=3000 & delayMs=500, fast mode ignores them and swipes at 80ms.
-        assertEquals(null, chipPlanner.next(chip, 2000L, true, 3000, 500, fast = true).action)
-        assertEquals(null, chipPlanner.next(chip, 2079L, true, 3000, 500, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2080L, true, 3000, 500, fast = true).action)
-        // Fast retry triggers after 450ms.
-        assertEquals(null, chipPlanner.next(chip, 2500L, true, 3000, 500, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2530L, true, 3000, 500, fast = true).action)
+        // Even if manual waitMs=3000 & delayMs=500, fast mode ignores them and swipes immediately (0ms).
+        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2000L, true, 3000, 500, fast = true).action)
+        // Fast retry triggers after 240ms.
+        assertEquals(null, chipPlanner.next(chip, 2230L, true, 3000, 500, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2240L, true, 3000, 500, fast = true).action)
     }
 
     @Test fun gameAdAndUnlockHintStillSwipeEvenWhenLingeringProgramNodeExists() {
@@ -91,8 +89,7 @@ class SkipDecisionTest {
             promoAd = true
             promoAdText = "点击进入游戏"
         }
-        assertEquals(null, planner.next(gameWithStaleProgram, 1000L, true, 300, 0, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, planner.next(gameWithStaleProgram, 1080L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, planner.next(gameWithStaleProgram, 1000L, true, 300, 0, fast = true).action)
 
         val unlockPlanner = SkipPlanner()
         val unlockWithStaleProgram = ScanResult().apply {
@@ -100,7 +97,6 @@ class SkipDecisionTest {
             unlocked = true
             unlockText = "上滑继续看视频"
         }
-        assertEquals(null, unlockPlanner.next(unlockWithStaleProgram, 2000L, true, 300, 0, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, unlockPlanner.next(unlockWithStaleProgram, 2060L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, unlockPlanner.next(unlockWithStaleProgram, 2000L, true, 300, 0, fast = true).action)
     }
 }

@@ -102,9 +102,9 @@ class AdSkipService : AccessibilityService() {
         private const val AD_LABEL = "广告"
 
         private const val POLL_INTERVAL_MS = 350L
-        private const val FAST_POLL_INTERVAL_MS = 120L
+        private const val FAST_POLL_INTERVAL_MS = 45L
         private const val MIN_SCAN_GAP_MS = 100L
-        private const val FAST_MIN_SCAN_GAP_MS = 30L
+        private const val FAST_MIN_SCAN_GAP_MS = 12L
         private const val WINDOW_NODE_LIMIT = 1400
 
         const val MAX_LOG_ENTRIES = 100
@@ -207,6 +207,8 @@ class AdSkipService : AccessibilityService() {
     }
     private var scheduledAt = Long.MAX_VALUE
     private var lastScanAt = -MIN_SCAN_GAP_MS
+    private var cachedOnline = true
+    private var lastOnlineCheckAt = -3000L
     @Volatile
     private var updateChecking = false
 
@@ -273,11 +275,11 @@ class AdSkipService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         when (event?.eventType) {
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ->
-                planner.touch(SystemClock.elapsedRealtime())
+                planner.touch(SystemClock.elapsedRealtime(), Prefs.isFastSkipEnabled(this))
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> scheduleScan(0L)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED ->
                 if (event.packageName?.toString() in Prefs.DEFAULT_TARGETS) {
-                    scheduleScan(if (Prefs.isFastSkipEnabled(this)) 10L else 35L)
+                    scheduleScan(if (Prefs.isFastSkipEnabled(this)) 0L else 35L)
                 }
             else -> Unit
         }
@@ -285,12 +287,15 @@ class AdSkipService : AccessibilityService() {
 
     // ------------------------------------------------------------------ 扫描
 
-    /** 设备当前是否能上网（断网时暂停一切识别与滑动，避免误翻页） */
+    /** 设备当前是否能上网（断网时暂停一切识别与滑动，避免误翻页；2 秒缓存降低高频扫描开销） */
     private fun isOnline(): Boolean {
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return true
-        val nw = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(nw) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOnlineCheckAt in 0L until 2000L) return cachedOnline
+        lastOnlineCheckAt = now
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return true.also { cachedOnline = true }
+        val nw = cm.activeNetwork ?: return false.also { cachedOnline = false }
+        val caps = cm.getNetworkCapabilities(nw) ?: return false.also { cachedOnline = false }
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED).also { cachedOnline = it }
     }
 
     private fun scanOnce() {
@@ -626,7 +631,7 @@ class AdSkipService : AccessibilityService() {
         // A non-clickable SDK skip control can still receive a touch. Never tap the ad body.
         val box = found.skipBounds ?: return false
         val tap = Path().apply { moveTo(box.exactCenterX(), box.exactCenterY()) }
-        val duration = if (Prefs.isFastSkipEnabled(this)) 25L else 55L
+        val duration = if (Prefs.isFastSkipEnabled(this)) 15L else 55L
         return sendGesture(tap, duration, "$reason，点按按钮")
     }
 
@@ -649,7 +654,7 @@ class AdSkipService : AccessibilityService() {
             moveTo(x, y)
             lineTo(x, end)
         }
-        val duration = if (Prefs.isFastSkipEnabled(this)) 110L else 190L
+        val duration = if (Prefs.isFastSkipEnabled(this)) 65L else 190L
         return sendGesture(path, duration, "$reason，上滑")
     }
 
