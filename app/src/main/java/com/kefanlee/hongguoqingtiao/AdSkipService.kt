@@ -51,8 +51,16 @@ class AdSkipService : AccessibilityService() {
          */
         val CHIP_COUNTDOWN_REGEX = Regex("""广告(\d{1,2})[sS秒]?""")
 
-        private val SKIP_BUTTON = Regex("""^(?:跳过(?:广告)?(?:[|｜·]?\d{1,2}[sS秒]?)?|\d{1,2}[sS秒]?[|｜·]?跳过(?:广告)?)$""")
-        private const val SPLASH_BUTTON = "tt_splash_skip_btn"
+        private val SKIP_BUTTON = Regex(
+            """^(?:(?:直接|点击)?跳过(?:此?广告)?(?:[|｜·]?\d{1,2}[sS秒]?)?|\d{1,2}[sS秒]?[|｜·]?跳过(?:此?广告)?|关闭此?广告)$"""
+        )
+        private val SKIP_BUTTON_IDS = setOf(
+            "tt_splash_skip_btn",
+            "tt_video_ad_close",
+            "tt_video_ad_close_layout",
+            "tt_insert_dislike_icon_img",
+            "tt_top_dislike"
+        )
 
         /**
          * 倒计时尾部文案（不含数字），用于「数字与文案被渲染成两个独立节点」的广告布局。
@@ -70,16 +78,18 @@ class AdSkipService : AccessibilityService() {
          * 必须以「上滑」开头：锁定期文案「N秒后可继续上滑观看短剧」也含「上滑观看」，
          * 但以「N秒后」开头，用锚定开头来区分；「上滑查看详情」（进商城）不匹配。
          */
-        private val UNLOCK_HINT_REGEX = Regex("""^[↑︿∧^>›》]*向?上(?:滑动?|划)(?:可)?(?:继续(?:观?看)?(?:短剧|漫剧|下一集|剧集|视频)?|观?看(?:短剧|漫剧|下一集)|进入下一集|下一集)[↑︿∧^>›》!！。]*$""")
+        private val UNLOCK_HINT_REGEX = Regex(
+            """^[↑︿∧^>›》]*(?:向?上(?:滑动?|划)|滑动)(?:可)?(?:继续(?:观?看)?(?:短剧|漫剧|下一集|下集|剧集|视频)?|观?看(?:短剧|漫剧|下一集|下集)|进入下一集|下一集|下集)[↑︿∧^>›》!！。]*$|^[↑︿∧^>›》]*可(?:继续)?向?上(?:滑动?|划)(?:观?看(?:短剧|漫剧|下一集|下集)?)?[↑︿∧^>›》!！。]*$"""
+        )
 
         /** 红果拒绝滑动时的提示「倒计时结束后即可滑动」：出现说明仍在锁定期，应顺延重试 */
         val LOCKED_TOAST_REGEX = Regex("""倒计时结束后""")
 
         /** 直播购物类广告的特征文字（无「广告」角标、无倒计时）：直播中/讲解中/已售N件/点击进入直播间 */
-        val LIVE_AD_REGEX = Regex("""直播中|讲解中|已售\s*\d+|点击进入直播间""")
+        val LIVE_AD_REGEX = Regex("""直播中|正在直播|讲解中|已售\s*\d+|(?:点击)?(?:进入|去)直播间|进直播间""")
 
         /** 游戏类广告的特征按钮：点击进入游戏/点击试玩 等（仅作识别信号，绝不点击） */
-        val GAME_AD_REGEX = Regex("""点击进入游戏|点击试玩|立即试玩|点击游玩|点击开玩""")
+        val GAME_AD_REGEX = Regex("""点击进入游戏|点击试玩|立即试玩|免费试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
 
         /**
          * 商城推广卡片广告的特征文字（「商城好物省心选」）。
@@ -178,6 +188,8 @@ class AdSkipService : AccessibilityService() {
     }
     private var scheduledAt = Long.MAX_VALUE
     private var lastScanAt = -MIN_SCAN_GAP_MS
+    @Volatile
+    private var updateChecking = false
 
     // Content changes, retries and the periodic poll share one pending scan. A stream of
     // accessibility events must neither starve the deadline nor enqueue hundreds of scans.
@@ -282,6 +294,7 @@ class AdSkipService : AccessibilityService() {
         }
 
         val found = scanAllWindows(root, pkg)
+        maybeCheckUpdateInBackground()
         // A scan can span multiple accessibility events. Never apply stale gestures to another app.
         val current = rootInActiveWindow
         if (current?.packageName?.toString() != pkg || current?.windowId != root.windowId) {
@@ -289,6 +302,31 @@ class AdSkipService : AccessibilityService() {
             return
         }
         handleInTarget(found, SystemClock.elapsedRealtime())
+    }
+
+    private fun maybeCheckUpdateInBackground() {
+        if (updateChecking) return
+        val reminders = UpdateReminders(this)
+        val now = System.currentTimeMillis()
+        if (!reminders.isAutoPromptEnabled() || !reminders.backgroundDue(now)) return
+        updateChecking = true
+        Thread {
+            try {
+                val release = kotlinx.coroutines.runBlocking { GitHubReleases.latest() }
+                val checkedAt = System.currentTimeMillis()
+                reminders.checked(checkedAt)
+                if (release != null &&
+                    GitHubReleases.isNewer(release.version, BuildConfig.VERSION_NAME) &&
+                    reminders.shouldNotify(release.version, checkedAt)
+                ) {
+                    UpdateNotifier.notifyAvailable(this, release)
+                    reminders.notified(release.version, checkedAt)
+                }
+            } catch (_: Exception) {
+            } finally {
+                updateChecking = false
+            }
+        }.start()
     }
 
     private fun scanAllWindows(activeRoot: AccessibilityNodeInfo, pkg: String): ScanResult {
@@ -399,7 +437,7 @@ class AdSkipService : AccessibilityService() {
             val id = node.viewIdResourceName?.substringAfterLast('/')
             layout.observe(node.className?.toString(), id, bounds, visible, node.childCount == 0, text, desc)
             if (visible && result.skipNode == null && result.skipBounds == null && node.isEnabled &&
-                (id == SPLASH_BUTTON || isSkipText(text) || isSkipText(desc)) &&
+                (id in SKIP_BUTTON_IDS || isSkipText(text) || isSkipText(desc)) &&
                 !isWaitingToSkip(text) && !isWaitingToSkip(desc)
             ) {
                 val compact = bounds.width() <= frame.width() * .45f && bounds.height() <= frame.height() * .20f
@@ -407,10 +445,10 @@ class AdSkipService : AccessibilityService() {
                     bounds.centerY() > frame.bottom - frame.height() * .30f
                 val skip = node.findClickableSelfOrParent(frame)
                 // A numeric label without a clickable button may still be counting down.
-                if (compact && (skip != null || id == SPLASH_BUTTON ||
+                if (compact && (skip != null || id in SKIP_BUTTON_IDS ||
                         (corner && listOfNotNull(text, desc).none { value -> value.any { it.isDigit() } }))) {
                     result.skipNode = skip
-                    if (corner || id == SPLASH_BUTTON) result.skipBounds = Rect(bounds)
+                    if (corner || id in SKIP_BUTTON_IDS) result.skipBounds = Rect(bounds)
                 }
             }
             if (!visible || (text == null && desc == null)) {
@@ -900,7 +938,8 @@ class AdSkipService : AccessibilityService() {
 
     private fun isAdLabel(s: String?): Boolean {
         if (s == null) return false
-        return s == AD_LABEL || CHIP_COUNTDOWN_REGEX.matches(s) || s == "广告·反馈"
+        return s == AD_LABEL || CHIP_COUNTDOWN_REGEX.matches(s) ||
+            s == "广告·反馈" || s == "广告|反馈" || s == "广告｜反馈" || s == "赞助" || s == "推广"
     }
 
     private fun isSkipText(s: String?): Boolean =

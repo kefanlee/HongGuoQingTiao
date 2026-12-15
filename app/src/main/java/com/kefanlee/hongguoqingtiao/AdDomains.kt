@@ -33,17 +33,37 @@ object AdDomains {
         "splash.click",
         // 广告素材签名 CDN（实测抓包出现，内容图片走 p*-novel-sign，不受影响）
         "p3-ad-sign.byteimg.com",
+        "p6-ad-sign.byteimg.com",
+        "p9-ad-sign.byteimg.com",
         // 第三方广告监测（实测抓包出现）
         "kuiniuca.com",
     )
 
-    /** 穿山甲 / Pangle SDK（含国内与国际） */
+    /** 穿山甲 / Pangle SDK（含国内与国际，融合社区红果/番茄 DNS 规则） */
     private val PANGLE = listOf(
         "pangle.io",
         "pangle.cn",
         "pangolin-sdk-tos.pangle.io",
         "pangolin-sdk-tos.pangle.cn",
         "pangolin-sdk-tos.com",
+        "pangolin-sdk-toutiao.com",
+        "pangolin-sdk-toutiao1.com",
+        "pangolin-sdk-toutiao-b.com",
+        "pglstatp-toutiao.com",
+        "pangolin.snssdk.com",
+    )
+
+    /**
+     * 精准子域模式规则（防误杀正片）：
+     * - 红果/番茄视频 CDN（qznovelvod.com）正片走 *-reading-video，广告走 *-reading-ad，
+     *   仅拦截 -reading-ad 广告流，绝不封锁主域。
+     * - 字节图片 CDN（byteimg.com）仅拦截 p*-ad-sign 广告图，放行封面与剧集图片。
+     * - 字节广告调度节点（ads*-normal*.zijieapi.com）动态覆盖多机房后缀。
+     */
+    val BUILT_IN_PATTERNS: List<Regex> = listOf(
+        Regex("""^[a-z0-9-]+-reading-ad\.qznovelvod\.com$"""),
+        Regex("""^p\d+-ad-sign\.byteimg\.com$"""),
+        Regex("""^ads\d+-normal(?:-[a-z0-9]+)?\.zijieapi\.com$"""),
     )
 
     /**
@@ -88,23 +108,41 @@ object AdDomains {
 
     val BUILT_IN: List<String> = BYTEDANCE + PANGLE + HTTP_DNS + OTHER
 
-    /** 用户追加的自定义拦截域名（由 MainActivity 写入，服务端热更新） */
+    val BUILT_IN_RULE_COUNT: Int get() = BUILT_IN.size + BUILT_IN_PATTERNS.size
+
+    /** 用户追加的自定义拦截域名（由 MainActivity 写入，服务端热更新；前缀 ! 或 @@ 表示放行白名单） */
     @Volatile
     var custom: Set<String> = emptySet()
 
     /**
      * 判断 host 是否命中拦截名单。
-     * 规则：完全相等，或 host 是名单域名的子域名（foo.example.com 命中 example.com）。
+     * 规则：
+     * 1. 若命中用户自定义白名单（!example.com 或 @@example.com），直接放行；
+     * 2. 命中内置精确/后缀域名、内置防误杀子域模式、或用户自定义拦截域名则拦截。
      */
     fun isBlocked(host: String): Boolean {
         if (host.isBlank()) return false
         val h = host.trim().trimEnd('.').lowercase()
         if (h.isEmpty()) return false
+        for (raw in custom) {
+            val trimmed = raw.trim()
+            val allow = when {
+                trimmed.startsWith("@@") -> trimmed.substring(2)
+                trimmed.startsWith("!") -> trimmed.substring(1)
+                else -> null
+            }
+            if (allow != null && matches(h, allow)) return false
+        }
         for (raw in BUILT_IN) {
             if (matches(h, raw)) return true
         }
+        for (pattern in BUILT_IN_PATTERNS) {
+            if (pattern.matches(h)) return true
+        }
         for (raw in custom) {
-            if (matches(h, raw)) return true
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("!") || trimmed.startsWith("@@")) continue
+            if (matches(h, trimmed)) return true
         }
         return false
     }

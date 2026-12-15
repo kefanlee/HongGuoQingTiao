@@ -19,7 +19,8 @@
 1. 打开[最新正式版](https://github.com/kefanlee/HongGuoQingTiao/releases/latest)，在 Assets 中下载以 `.apk` 结尾的文件。应用包名为 `com.kefanlee.hongguoqingtiao`，与早期本地测试版独立安装。建议只启用一个版本的无障碍服务，避免重复上滑。
 2. 在首页点「开启无障碍服务」，找到「红果轻跳 · 自动上滑」并开启。返回后检查首页右上角的状态。这个权限允许服务读取窗口信息和模拟手势，自动跳过仅针对两款红果应用。
 3. 点「打开红果」开始播放。累计跳过次数按跳过动作统计，包括重试。在「规则」页调整跳过延迟和无倒计时广告的等待时间。遇到误翻页时可关闭画面型广告识别。
-4. 可选的「拦截广告请求」使用本地 VPN 过滤设备的 DNS 查询，可能影响其他应用或与现有 VPN 冲突。可在「规则」页编辑名单、测试拦截。未命中的域名仍需向 DNS 服务器查询。
+4. 可选的「拦截广告请求」使用本地 VPN 过滤设备的 DNS 查询，内置字节/巨量引擎、穿山甲国内 SDK 与红果广告视频流精准规则（仅拦截 `*-reading-ad.qznovelvod.com`，不误伤 `*-reading-video.qznovelvod.com` 正片）。可在「规则 → 拦截名单」追加域名或用 `!域名` 设置白名单放行，也可点「测试拦截」验证。开启本地 VPN 可能影响其他应用或与现有 VPN 冲突。
+5. 建议在红果短剧「我的 → 设置 → 关于红果 → 了解与管理广告推送」中关闭「程序化广告展示」和「个性化广告展示」，配合本工具体验更佳。
 
 ## 直播、试玩和横屏广告
 
@@ -31,7 +32,12 @@
 
 **v1.0.0 用户**请先打开「工具 → 检查更新」手动升级一次，或从[最新正式版](https://github.com/kefanlee/HongGuoQingTiao/releases/latest)下载 APK 覆盖安装。
 
-从 v1.0.1 起，每次打开红果轻跳或回到前台时，应用会按需查询 GitHub 上的最新正式版。成功检查后 1 小时内不再自动查询。同一个版本在 24 小时内最多自动提醒一次。应用关闭时不发送后台通知。随时可以通过「工具 → 检查更新」手动查询，不受上述间隔限制。
+从 v1.0.3 起，有新版本发布时应用会主动提醒，无需手动检查：
+
+- **应用内自动提醒**：打开红果轻跳或回到前台时按需查询 GitHub 最新正式版（成功后 1 小时内不再重复查询），发现新版直接弹窗展示更新说明。
+- **后台低频通知**：开启无障碍服务后，在联网使用红果期间最多每 12 小时检查一次，有新版时发送一条可关闭的通知（Android 13+ 需已授予通知权限），点击通知可直接进入更新确认。
+- **随时关闭、不再提示**：更新弹窗和通知均提供 **「不再提示」** 按钮，也可在「工具 → 自动提醒新版本」中随时开关。关闭后不会再自动弹窗或发通知，但随时仍可通过「工具 → 检查更新」手动查询。
+- 同一版本在 24 小时内最多自动提醒一次。
 
 看到新版提示后，查看更新说明并点「下载更新」。下载可取消。首次安装更新时，系统可能要求允许红果轻跳安装应用。返回后，在 Android 安装界面确认即可。也可点「版本记录」用浏览器下载。
 
@@ -76,12 +82,18 @@
 
 无障碍授权、真实播放页上滑、截图授权和本地 VPN 需要在目标设备上验证。上游应用改版可能改变识别结果。
 
-## 项目来源
+## 项目来源与社区借鉴
 
 本项目基于 [lifeiyu-44/hongguo-ad-skipper 的 5da4412](https://github.com/lifeiyu-44/hongguo-ad-skipper/tree/5da441208ecbaaf07a8f23385c48f859cc9c4f48) 二次开发，保留原始提交记录。原仓库注明仅供个人使用，该提交未附独立的 LICENSE 文件。
 
-### 识别规则参考与回归验证
+### 融合与参考的社区方案
 
-参考了 [baidu0013 的开屏和直播规则](https://github.com/baidu0013/hongguo-short-drama-gkd/blob/main/gkd.json5)、[Lin-arm 的红果规则及公开快照](https://github.com/Lin-arm/GKD_subscription/blob/main/src/apps/com.phoenix.read.ts) 和[横屏卡片展开前后的对比](https://github.com/Lin-arm/GKD_subscription/issues/215)。识别逻辑在应用内运行，无需安装 GKD。
+红果轻跳将多个开源社区的红果去广告/跳过实践融合到了原生免 Root 应用中，无需额外安装 GKD 或配置外部代理：
 
-v1.0.2 在 Robolectric 中回放了 14 份公开控件树快照。直播、试玩和两份已展开的横屏推广样本在模拟时间 0.5 秒时首次触发上滑。另有一份明确可上滑的样本即时触发。两份锁定样本和七份普通页面样本在 6 秒回放中均未触发。测试验证了识别和动作决策，实际手势能否翻页还需在手机上确认。
+- **GKD 规则与控件快照**：参考了 [baidu0013/hongguo-short-drama-gkd](https://github.com/baidu0013/hongguo-short-drama-gkd/blob/main/gkd.json5)、[Lin-arm/GKD_subscription](https://github.com/Lin-arm/GKD_subscription/blob/main/src/apps/com.phoenix.read.ts) 及其[横屏卡片展开前后对比（Issue #215）](https://github.com/Lin-arm/GKD_subscription/issues/215)，融合了开屏/插屏关闭按钮识别、穿山甲控件 ID、直播与试玩画面特征以及横屏推广侧栏展开判定。
+- **精细化红果/番茄 DNS 过滤**：参考了 [abclq/home-dns-adblock](https://github.com/abclq/home-dns-adblock) 的「主域放行 + 广告子域精准剥离」策略，在本地 VPN 过滤中精准拦截 `*-reading-ad.qznovelvod.com`（放行正片 `*-reading-video.qznovelvod.com`）、穿山甲国内 SDK 域名（`pangolin-sdk-toutiao.com`、`pglstatp-toutiao.com`、`pangolin.snssdk.com`）以及 `p*-ad-sign.byteimg.com` / `ads*-normal*.zijieapi.com` 动态子域，并支持 `!域名` 自定义白名单。
+- **专用无障碍工具与社区实战**：参考了 [clarithromycine/ad-auto](https://github.com/clarithromycine/ad-auto) 等红果自动跳过项目及社区反馈，补全了常见跳过/关闭按钮文案、解锁上滑提示、直播/游戏试玩关键词，并在使用指南中整合了红果内置「关闭个性化/程序化广告推送」的配合建议。
+
+### 回归验证
+
+在 Robolectric 中回放了 14 份公开控件树快照（覆盖直播、试玩、横屏推广展开前后、锁定倒计时与普通剧集页），并补充了红果 DNS 精准拦截/正片放行、自定义白名单及更新「不再提示」的单元测试。测试验证了识别、域名匹配和状态机决策，实际手势翻页与本地 VPN 拦截效果仍需在真机上确认。

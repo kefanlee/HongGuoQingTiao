@@ -59,6 +59,37 @@ class MainActivityTest {
         assertFalse(policy.shouldPrompt("1.0.2", now + 23 * hour))
         assertTrue(policy.shouldPrompt("1.0.2", now + 24 * hour))
         assertTrue(policy.shouldPrompt("1.0.3", now + hour))
+        policy.setAutoPromptEnabled(false)
+        assertFalse(policy.shouldPrompt("1.0.4", now + 48 * hour))
+        assertFalse(policy.shouldNotify("1.0.4", now + 48 * hour))
+        policy.setAutoPromptEnabled(true)
+        assertTrue(policy.shouldPrompt("1.0.4", now + 48 * hour))
+    }
+
+    @Test fun dismissUpdatePermanentlyMutesAutoPromptsButKeepsManualCheck() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val release = GitHubReleases.Release("999.0.0", "新版说明", "", 1, null)
+        val updates = activity.updates
+        val autoSwitch = activity.findViewById<MaterialSwitch>(R.id.switchAutoUpdate)
+        assertTrue(autoSwitch.isChecked)
+
+        updates.onChecked(release, requested = false)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        assertEquals(activity.getString(R.string.update_never),
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).text.toString())
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(autoSwitch.isChecked)
+        assertFalse(UpdateReminders(activity).isAutoPromptEnabled())
+        updates.onChecked(release.copy(version = "999.1.0"), requested = false)
+        assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+        updates.onChecked(release.copy(version = "999.1.0"), requested = true)
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+        controller.pause().stop().destroy()
     }
 
     @Test fun foregroundUpdateShowsNotesAndManualChecksCanPromptAgain() {

@@ -1,7 +1,13 @@
 package com.kefanlee.hongguoqingtiao
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -10,10 +16,13 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,22 +30,97 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Automatic checks run in the foreground. Manual checks always bypass reminder limits. */
+/** Automatic checks run in the foreground or lazily in the service. Manual checks always bypass reminder limits. */
 internal class UpdateReminders(context: Context) {
     private val prefs = context.getSharedPreferences("update_reminders", Context.MODE_PRIVATE)
 
+    fun isAutoPromptEnabled() = prefs.getBoolean("autoPrompt", true)
+
+    fun setAutoPromptEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("autoPrompt", enabled).apply()
+    }
+
     fun due(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 60 * 60_000L
+
+    fun backgroundDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 12 * 60 * 60_000L
 
     fun checked(now: Long) {
         prefs.edit().putLong("checked", now).apply()
     }
 
     fun shouldPrompt(version: String, now: Long) =
-        prefs.getString("promptedVersion", null) != version ||
-            now - prefs.getLong("promptedAt", 0L) !in 0L until 24 * 60 * 60_000L
+        isAutoPromptEnabled() && (
+            prefs.getString("promptedVersion", null) != version ||
+                now - prefs.getLong("promptedAt", 0L) !in 0L until 24 * 60 * 60_000L
+        )
 
     fun prompted(version: String, now: Long) {
         prefs.edit().putString("promptedVersion", version).putLong("promptedAt", now).apply()
+    }
+
+    fun shouldNotify(version: String, now: Long) =
+        isAutoPromptEnabled() && (
+            prefs.getString("notifiedVersion", null) != version ||
+                now - prefs.getLong("notifiedAt", 0L) !in 0L until 24 * 60 * 60_000L
+        )
+
+    fun notified(version: String, now: Long) {
+        prefs.edit().putString("notifiedVersion", version).putLong("notifiedAt", now).apply()
+    }
+}
+
+internal object UpdateNotifier {
+    const val EXTRA_CHECK_UPDATE = "extra_check_update"
+    const val ACTION_MUTE_UPDATE = "com.kefanlee.hongguoqingtiao.ACTION_MUTE_UPDATE"
+    private const val CHANNEL_ID = "update_notice"
+    private const val NOTIFICATION_ID = 2001
+
+    fun notifyAvailable(context: Context, release: GitHubReleases.Release) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.update_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra(EXTRA_CHECK_UPDATE, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val openPi = PendingIntent.getActivity(context, 1, openIntent, flags)
+        val muteIntent = Intent(context, UpdateMuteReceiver::class.java).apply {
+            action = ACTION_MUTE_UPDATE
+        }
+        val mutePi = PendingIntent.getBroadcast(context, 2, muteIntent, flags)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle(context.getString(R.string.update_notification_title, release.version))
+            .setContentText(context.getString(R.string.update_notification_text))
+            .setAutoCancel(true)
+            .setContentIntent(openPi)
+            .addAction(0, context.getString(R.string.update_never), mutePi)
+            .build()
+        nm.notify(NOTIFICATION_ID, notification)
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    }
+}
+
+class UpdateMuteReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != UpdateNotifier.ACTION_MUTE_UPDATE) return
+        UpdateReminders(context).setAutoPromptEnabled(false)
+        UpdateNotifier.cancel(context)
     }
 }
 
@@ -46,6 +130,8 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
     private var manual = false
     private var dialogVisible = false
     private val button = activity.findViewById<Button>(R.id.btnCheckUpdate)
+    private val autoSwitch = activity.findViewById<MaterialSwitch>(R.id.switchAutoUpdate)
+    private var syncingSwitch = false
     private val permission = activity.registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -55,15 +141,33 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
 
     fun bind() {
         activity.findViewById<Button>(R.id.btnReleases).setOnClickListener { openReleases() }
+        syncSwitch()
+        autoSwitch.setOnCheckedChangeListener { _, checked ->
+            if (syncingSwitch) return@setOnCheckedChangeListener
+            reminders.setAutoPromptEnabled(checked)
+            if (!checked) UpdateNotifier.cancel(activity)
+        }
         button.setOnClickListener {
-            manual = true
-            button.isEnabled = false
-            button.setText(R.string.update_checking)
-            if (!busy) check()
+            checkNow()
         }
     }
 
+    fun syncSwitch() {
+        syncingSwitch = true
+        autoSwitch.isChecked = reminders.isAutoPromptEnabled()
+        syncingSwitch = false
+    }
+
+    fun checkNow() {
+        manual = true
+        button.isEnabled = false
+        button.setText(R.string.update_checking)
+        if (!busy) check()
+    }
+
     fun checkOnOpen() {
+        syncSwitch()
+        if (!reminders.isAutoPromptEnabled()) return
         if (!busy && !dialogVisible && reminders.due(System.currentTimeMillis())) check()
     }
 
@@ -94,6 +198,7 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
         } else if (!GitHubReleases.isNewer(release.version, BuildConfig.VERSION_NAME)) {
             if (requested) toast(activity.getString(R.string.update_current, BuildConfig.VERSION_NAME))
         } else if (!dialogVisible && (requested || reminders.shouldPrompt(release.version, now))) {
+            UpdateNotifier.cancel(activity)
             confirm(release)
             reminders.prompted(release.version, now)
         }
@@ -104,6 +209,12 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
         MaterialAlertDialogBuilder(activity)
             .setTitle(activity.getString(R.string.update_available_fmt, release.version))
             .setMessage(listOf(detail, release.notes).filter { it.isNotBlank() }.joinToString("\n\n"))
+            .setNeutralButton(R.string.update_never) { _, _ ->
+                reminders.setAutoPromptEnabled(false)
+                UpdateNotifier.cancel(activity)
+                syncSwitch()
+                toast(activity.getString(R.string.update_muted))
+            }
             .setNegativeButton(R.string.update_later, null)
             .setPositiveButton(R.string.update_confirm) { _, _ -> download(release) }
             .setOnDismissListener { dialogVisible = false }

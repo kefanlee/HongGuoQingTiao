@@ -40,6 +40,9 @@
 
         <LinearLayout style="@style/Panel">
             <TextView android:id="@+id/version" style="@style/Label.Section" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchAutoUpdate" style="@style/Toggle"
+                android:text="@string/switch_auto_update" />
             <TextView style="@style/Detail" android:text="@string/update_source" />
             <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="12dp">

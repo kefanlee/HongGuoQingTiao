@@ -14,7 +14,7 @@ $oldPrompt = $env:GIT_TERMINAL_PROMPT
 $encoding = [Console]::OutputEncoding
 
 function Invoke-ProjectGit {
-    & git -c core.quotepath=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' @args
+    & git --no-pager -c core.quotepath=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' @args
     if ($LASTEXITCODE) { throw "Git 操作失败。请查看上面的提示，解决后可再次运行。" }
 }
 

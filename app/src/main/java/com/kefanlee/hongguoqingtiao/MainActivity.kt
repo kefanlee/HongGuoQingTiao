@@ -106,6 +106,10 @@ class MainActivity : AppCompatActivity() {
 
         setupNavigation(savedInstanceState)
         updates = UpdateChecker(this).also { it.bind() }
+        if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true) {
+            intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
+            updates.checkNow()
+        }
         findViewById<TextView>(R.id.version).text =
             getString(R.string.version_label, BuildConfig.VERSION_NAME)
         val statusPill = findViewById<TextView>(R.id.statusPill)
@@ -380,6 +384,15 @@ class MainActivity : AppCompatActivity() {
             }, { Prefs.setFallbackWaitMs(this, (it + 1) * 500) })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false)) {
+            intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
+            updates.checkNow()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updates.checkOnOpen()
@@ -649,7 +662,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.adblock_domains_title)
             .setMessage(
-                getString(R.string.adblock_domains_builtin_fmt, AdDomains.BUILT_IN.size)
+                getString(R.string.adblock_domains_builtin_fmt, AdDomains.BUILT_IN_RULE_COUNT)
             )
             .setView(box)
             .setPositiveButton(R.string.btn_save) { _, _ ->
