@@ -10,7 +10,7 @@
 
 ## 界面预览
 
-<img src="docs/previews/home.png" width="220" alt="首页"> <img src="docs/previews/rules.png" width="220" alt="跳过规则"> <img src="docs/previews/tools.png" width="220" alt="工具">
+<img src="docs/previews/home.png" width="200" alt="首页"> <img src="docs/previews/rules.png" width="200" alt="跳过规则"> <img src="docs/previews/tools.png" width="200" alt="工具"> <img src="docs/previews/night.png" width="200" alt="深色模式">
 
 [深色模式](docs/previews/night.png) · [横屏平板](docs/previews/tablet.png) · [窄屏手机](docs/previews/compact.png) · [桌面图标](docs/previews/launcher.png) · [插画说明](docs/artwork.md)
 
