@@ -41,7 +41,7 @@ internal class SkipPlanner {
     }
 
     fun rejected(now: Long, fast: Boolean = false) {
-        retryAt = now + if (fast) 240L else 400L
+        retryAt = now + if (fast) 160L else 400L
     }
 
     fun next(
@@ -52,6 +52,9 @@ internal class SkipPlanner {
         delayMs: Int,
         fast: Boolean = false
     ): Decision {
+        // 快速跳过模式下直接接管时机参数，忽略手动延迟与等待设置。
+        val effectiveDelay = if (fast) 0L else delayMs.toLong()
+        val effectiveWait = if (fast) 80L else waitMs.toLong()
         val layout = if (visual) f.visualKind else null
         val button = f.skipNode != null || f.skipBounds != null
         // The corner counter can show total ad length even when a separate prompt allows swiping.
@@ -65,11 +68,11 @@ internal class SkipPlanner {
                 if (!countdown || estimatedEnd <= now || end < estimatedEnd) estimatedEnd = end
             }
             countdown = true
-            if (f.lockedToast) lockUntil = now + if (fast) 1400L else 2000L
+            if (f.lockedToast) lockUntil = now + if (fast) 900L else 2000L
             val nextScan = when {
                 !fast -> 180L
-                timed && f.countdownSec <= 1 -> 70L
-                else -> 125L
+                timed && f.countdownSec <= 1 -> 40L
+                else -> 80L
             }
             return if (timed) Decision(State.AD_COUNTDOWN, f.countdownSec, scanIn = nextScan)
             else Decision(State.AD_FALLBACK, scanIn = nextScan)
@@ -77,13 +80,13 @@ internal class SkipPlanner {
 
         val signal = when {
             button -> Signal.BUTTON
-            f.program -> null
             f.unlocked || f.countdownSec == 0 -> Signal.UNLOCK
+            f.promoAd -> Signal.PROMO
+            f.program -> null
             layout == AdLayout.Kind.WIDE -> Signal.WIDE
             layout == AdLayout.Kind.LIVE -> Signal.LIVE
             layout == AdLayout.Kind.PLAYABLE -> Signal.PLAYABLE
             layout == AdLayout.Kind.EMBEDDED -> Signal.EMBEDDED
-            f.promoAd -> Signal.PROMO
             f.adChip -> Signal.CHIP
             visual && f.mallPromoAd -> Signal.MALL
             else -> null
@@ -106,12 +109,12 @@ internal class SkipPlanner {
                 signal == Signal.BUTTON -> 0L
                 // A missing frame during a countdown is insufficient evidence of release.
                 released && signal != Signal.UNLOCK && signal != Signal.WIDE ->
-                    maxOf(delayMs.toLong(), if (fast) 120L else 220L, estimatedEnd - now + delayMs)
-                released -> delayMs.toLong()
+                    maxOf(effectiveDelay, if (fast) 60L else 220L, estimatedEnd - now + effectiveDelay)
+                released -> effectiveDelay
                 signal == Signal.UNLOCK && f.adChip -> 0L
-                signal == Signal.UNLOCK -> 180L
-                signal == Signal.EMBEDDED -> maxOf(waitMs.toLong(), if (fast) 900L else 1500L)
-                else -> waitMs.toLong()
+                signal == Signal.UNLOCK -> if (fast) 60L else 180L
+                signal == Signal.EMBEDDED -> if (fast) 300L else maxOf(effectiveWait, 1500L)
+                else -> effectiveWait
             }
             due = now + confirmation
             candidate = signal
@@ -132,7 +135,7 @@ internal class SkipPlanner {
         if (attempts >= limit) return Decision(State.AD_FALLBACK)
         if (now < readyAt) {
             val state = if (signal == Signal.UNLOCK && attempts == 0) State.MONITORING else State.AD_FALLBACK
-            return Decision(state, scanIn = minOf(readyAt - now, if (fast) 120L else 250L))
+            return Decision(state, scanIn = minOf(readyAt - now, if (fast) 50L else 250L))
         }
 
         val reason = when (signal) {
@@ -146,11 +149,11 @@ internal class SkipPlanner {
         attempts++
         val action = if (signal == Signal.BUTTON) Action.CLICK else Action.SWIPE
         retryAt = now + when {
-            attempts == 1 -> if (fast) 650L else 1100L
-            strongLayout && attempts == 4 -> if (fast) 2000L else 3000L
-            strongLayout && attempts == 5 -> if (fast) 3500L else 5000L
-            else -> if (fast) 1000L else 1600L
+            attempts == 1 -> if (fast) 450L else 1100L
+            strongLayout && attempts == 4 -> if (fast) 1400L else 3000L
+            strongLayout && attempts == 5 -> if (fast) 2400L else 5000L
+            else -> if (fast) 700L else 1600L
         }
-        return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = if (fast) 150L else 250L)
+        return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = if (fast) 80L else 250L)
     }
 }

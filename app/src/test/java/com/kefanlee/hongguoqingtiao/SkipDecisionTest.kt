@@ -69,15 +69,38 @@ class SkipDecisionTest {
         val normalPlanner = SkipPlanner()
         val countdown = ScanResult().apply { countdownSec = 1 }
         assertTrue(
-            fastPlanner.next(countdown, 1000L, true, 300, 0, fast = true).scanIn <
-                normalPlanner.next(countdown, 1000L, true, 300, 0, fast = false).scanIn
+            fastPlanner.next(countdown, 1000L, true, 3000, 500, fast = true).scanIn <
+                normalPlanner.next(countdown, 1000L, true, 3000, 500, fast = false).scanIn
         )
 
         val chip = ScanResult().apply { adChip = true }
-        assertEquals(null, fastPlanner.next(chip, 2000L, true, 300, 0, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, fastPlanner.next(chip, 2300L, true, 300, 0, fast = true).action)
-        // Fast retry should trigger before the 1100ms normal retry window.
-        assertEquals(null, fastPlanner.next(chip, 2900L, true, 300, 0, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, fastPlanner.next(chip, 2960L, true, 300, 0, fast = true).action)
+        val chipPlanner = SkipPlanner()
+        // Even if manual waitMs=3000 & delayMs=500, fast mode ignores them and swipes at 80ms.
+        assertEquals(null, chipPlanner.next(chip, 2000L, true, 3000, 500, fast = true).action)
+        assertEquals(null, chipPlanner.next(chip, 2079L, true, 3000, 500, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2080L, true, 3000, 500, fast = true).action)
+        // Fast retry triggers after 450ms.
+        assertEquals(null, chipPlanner.next(chip, 2500L, true, 3000, 500, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2530L, true, 3000, 500, fast = true).action)
+    }
+
+    @Test fun gameAdAndUnlockHintStillSwipeEvenWhenLingeringProgramNodeExists() {
+        val planner = SkipPlanner()
+        val gameWithStaleProgram = ScanResult().apply {
+            program = true
+            promoAd = true
+            promoAdText = "点击进入游戏"
+        }
+        assertEquals(null, planner.next(gameWithStaleProgram, 1000L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, planner.next(gameWithStaleProgram, 1080L, true, 300, 0, fast = true).action)
+
+        val unlockPlanner = SkipPlanner()
+        val unlockWithStaleProgram = ScanResult().apply {
+            program = true
+            unlocked = true
+            unlockText = "上滑继续看视频"
+        }
+        assertEquals(null, unlockPlanner.next(unlockWithStaleProgram, 2000L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, unlockPlanner.next(unlockWithStaleProgram, 2060L, true, 300, 0, fast = true).action)
     }
 }

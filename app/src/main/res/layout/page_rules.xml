@@ -9,30 +9,34 @@
         <LinearLayout style="@style/Panel">
             <TextView style="@style/Label.Section" android:text="@string/timing_title"
                 app:drawableStartCompat="@drawable/ic_clock" />
-            <LinearLayout style="@style/Row">
-                <TextView style="@style/Detail"
-                    android:layout_width="0dp" android:layout_weight="1"
-                    android:text="@string/delay_title" android:textSize="15sp" android:textColor="@color/ink" />
-                <TextView android:id="@+id/delayLabel" style="@style/Label"
-                    android:layout_width="wrap_content" android:layout_marginStart="8dp"
-                    android:text="@string/delay_literal" android:textSize="15sp" android:textColor="@color/accent" />
+            <LinearLayout android:id="@+id/manualTimingsBox"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Detail"
+                        android:layout_width="0dp" android:layout_weight="1"
+                        android:text="@string/delay_title" android:textSize="15sp" android:textColor="@color/ink" />
+                    <TextView android:id="@+id/delayLabel" style="@style/Label"
+                        android:layout_width="wrap_content" android:layout_marginStart="8dp"
+                        android:text="@string/delay_literal" android:textSize="15sp" android:textColor="@color/accent" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/delayBar"
+                    android:layout_width="match_parent" android:layout_height="48dp"
+                    android:contentDescription="@string/delay_title"
+                    android:saveEnabled="false" android:max="20" />
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Detail"
+                        android:layout_width="0dp" android:layout_weight="1"
+                        android:text="@string/fallback_title" android:textSize="15sp" android:textColor="@color/ink" />
+                    <TextView android:id="@+id/fallbackLabel" style="@style/Label"
+                        android:layout_width="wrap_content" android:layout_marginStart="8dp"
+                        android:text="@string/fallback_literal" android:textSize="15sp" android:textColor="@color/accent" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/fallbackBar"
+                    android:layout_width="match_parent" android:layout_height="48dp"
+                    android:contentDescription="@string/fallback_title"
+                    android:saveEnabled="false" android:max="48" />
             </LinearLayout>
-            <SeekBar android:id="@+id/delayBar"
-                android:layout_width="match_parent" android:layout_height="48dp"
-                android:contentDescription="@string/delay_title"
-                android:saveEnabled="false" android:max="20" />
-            <LinearLayout style="@style/Row">
-                <TextView style="@style/Detail"
-                    android:layout_width="0dp" android:layout_weight="1"
-                    android:text="@string/fallback_title" android:textSize="15sp" android:textColor="@color/ink" />
-                <TextView android:id="@+id/fallbackLabel" style="@style/Label"
-                    android:layout_width="wrap_content" android:layout_marginStart="8dp"
-                    android:text="@string/fallback_literal" android:textSize="15sp" android:textColor="@color/accent" />
-            </LinearLayout>
-            <SeekBar android:id="@+id/fallbackBar"
-                android:layout_width="match_parent" android:layout_height="48dp"
-                android:contentDescription="@string/fallback_title"
-                android:saveEnabled="false" android:max="48" />
             <View style="@style/Divider" android:layout_marginTop="2dp" android:layout_marginBottom="4dp" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchFastSkip" style="@style/Toggle"

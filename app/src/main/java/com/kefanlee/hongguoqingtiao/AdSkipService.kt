@@ -79,7 +79,7 @@ class AdSkipService : AccessibilityService() {
          * 但以「N秒后」开头，用锚定开头来区分；「上滑查看详情」（进商城）不匹配。
          */
         private val UNLOCK_HINT_REGEX = Regex(
-            """^[↑︿∧^>›》]*(?:向?上(?:滑动?|划)|滑动)(?:可)?(?:继续(?:观?看)?(?:短剧|漫剧|下一集|下集|剧集|视频)?|观?看(?:短剧|漫剧|下一集|下集)|进入下一集|下一集|下集)[↑︿∧^>›》!！。]*$|^[↑︿∧^>›》]*可(?:继续)?向?上(?:滑动?|划)(?:观?看(?:短剧|漫剧|下一集|下集)?)?[↑︿∧^>›》!！。]*$"""
+            """^[↑︿∧^⌃▲△⇧⬆⇡>›》»]*(?:向?上(?:滑动?|划)|滑动)(?:可)?(?:继续(?:观?看)?(?:短剧|漫剧|下一集|下集|剧集|视频)?|观?看(?:短剧|漫剧|下一集|下集|视频)|进入下一集|下一集|下集)[↑︿∧^⌃▲△⇧⬆⇡>›》»!！。.]*$|^[↑︿∧^⌃▲△⇧⬆⇡>›》»]*可(?:继续)?向?上(?:滑动?|划)(?:观?看(?:短剧|漫剧|下一集|下集|视频)?)?[↑︿∧^⌃▲△⇧⬆⇡>›》»!！。.]*$"""
         )
 
         /** 红果拒绝滑动时的提示「倒计时结束后即可滑动」：出现说明仍在锁定期，应顺延重试 */
@@ -89,7 +89,7 @@ class AdSkipService : AccessibilityService() {
         val LIVE_AD_REGEX = Regex("""直播中|正在直播|讲解中|已售\s*\d+|(?:点击)?(?:进入|去)直播间|进直播间""")
 
         /** 游戏类广告的特征按钮：点击进入游戏/点击试玩 等（仅作识别信号，绝不点击） */
-        val GAME_AD_REGEX = Regex("""点击进入游戏|点击试玩|立即试玩|免费试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
+        val GAME_AD_REGEX = Regex("""点击进入游戏|进入游戏|点击试玩|立即试玩|免费试玩|开始试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
 
         /**
          * 商城推广卡片广告的特征文字（「商城好物省心选」）。
@@ -102,17 +102,22 @@ class AdSkipService : AccessibilityService() {
         private const val AD_LABEL = "广告"
 
         private const val POLL_INTERVAL_MS = 350L
-        private const val FAST_POLL_INTERVAL_MS = 220L
+        private const val FAST_POLL_INTERVAL_MS = 120L
         private const val MIN_SCAN_GAP_MS = 100L
-        private const val FAST_MIN_SCAN_GAP_MS = 55L
+        private const val FAST_MIN_SCAN_GAP_MS = 30L
         private const val WINDOW_NODE_LIMIT = 900
+
+        const val MAX_LOG_ENTRIES = 100
 
         // ---- 供 UI 订阅的状态 ----
         val running = MutableStateFlow(false)
         val state = MutableStateFlow(State.IDLE)
         val countdownRemain = MutableStateFlow(-1)
         val skipCount = MutableStateFlow(0)
-        val logs = MutableStateFlow(listOf("等待服务启动…"))
+        val logs = MutableStateFlow<List<String>>(emptyList())
+
+        @Volatile
+        private var logContext: Context? = null
 
         @Volatile
         private var instance: AdSkipService? = null
@@ -136,10 +141,10 @@ class AdSkipService : AccessibilityService() {
         const val EXTRA_REPORT_ID = "feedbackId"
 
         /** A stale dialog must never submit or cancel a more recent screenshot. */
-        fun submitPendingFeedback(id: Long, note: String): Boolean {
+        fun submitPendingFeedback(host: android.app.Activity, id: Long, note: String): Boolean {
             val svc = instance ?: return false
             if (svc.pending?.id != id) return false
-            svc.submitPendingInternal(note)
+            svc.submitPendingInternal(host, note)
             return true
         }
 
@@ -153,14 +158,26 @@ class AdSkipService : AccessibilityService() {
 
         fun hasPendingFeedback(id: Long): Boolean = instance?.pending?.id == id
 
-        fun clearLogs() {
+        fun loadSavedLogs(ctx: Context) {
+            logContext = ctx.applicationContext
+            if (logs.value.isEmpty()) {
+                val saved = Prefs.getSavedLogs(ctx)
+                if (saved.isNotEmpty()) logs.value = saved
+            }
+        }
+
+        fun clearLogs(ctx: Context? = null) {
+            val target = ctx?.applicationContext ?: logContext
             logs.value = emptyList()
+            if (target != null) Prefs.saveLogs(target, emptyList())
         }
 
         /** 供界面层写入运行日志（如截图授权结果），会一并出现在反馈报告中 */
         fun appendLogExternal(msg: String) {
             val line = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date()) + "  " + msg
-            logs.value = (logs.value + line).takeLast(120)
+            val updated = (logs.value + line).takeLast(MAX_LOG_ENTRIES)
+            logs.value = updated
+            logContext?.let { Prefs.saveLogs(it, updated) }
         }
     }
 
@@ -220,6 +237,7 @@ class AdSkipService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        loadSavedLogs(this)
         running.value = true
         skipCount.value = Prefs.getSkipCount(this)
         // 监测列表固定为两款红果官方应用（短剧 + 免费漫剧）：清理历史遗留（曾因"自动学习"
@@ -259,7 +277,7 @@ class AdSkipService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> scheduleScan(0L)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED ->
                 if (event.packageName?.toString() in Prefs.DEFAULT_TARGETS) {
-                    scheduleScan(if (Prefs.isFastSkipEnabled(this)) 20L else 35L)
+                    scheduleScan(if (Prefs.isFastSkipEnabled(this)) 10L else 35L)
                 }
             else -> Unit
         }
@@ -608,24 +626,30 @@ class AdSkipService : AccessibilityService() {
         // A non-clickable SDK skip control can still receive a touch. Never tap the ad body.
         val box = found.skipBounds ?: return false
         val tap = Path().apply { moveTo(box.exactCenterX(), box.exactCenterY()) }
-        val duration = if (Prefs.isFastSkipEnabled(this)) 35L else 55L
+        val duration = if (Prefs.isFastSkipEnabled(this)) 25L else 55L
         return sendGesture(tap, duration, "$reason，点按按钮")
     }
 
     private fun swipeUp(reason: String): Boolean {
         val frame = activeFrame ?: displayFrame()
         if (frame.isEmpty) return false
-        // Start away from product drawers. On a retry change the lane as well as the height.
-        val alternate = planner.attempts > 1 && planner.attempts % 2 == 0
-        val upper = if (alternate) !lastSheetLikely else lastSheetLikely
-        val x = frame.left + frame.width() * if (alternate) .38f else .50f
-        val y = frame.top + frame.height() * if (upper) .58f else .71f
-        val end = frame.top + frame.height() * if (upper) .12f else .27f
+        // Start away from product drawers & game canvases. On retries cycle lanes (center -> left edge -> right edge).
+        val attempt = planner.attempts
+        val xRatio = when {
+            attempt <= 1 -> if (lastSheetLikely) .22f else .50f
+            attempt % 3 == 2 -> .16f
+            attempt % 3 == 0 -> .84f
+            else -> .38f
+        }
+        val upper = if (attempt > 1 && attempt % 2 == 0) !lastSheetLikely else lastSheetLikely
+        val x = frame.left + frame.width() * xRatio
+        val y = frame.top + frame.height() * if (upper) .58f else .74f
+        val end = frame.top + frame.height() * if (upper) .12f else .24f
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x, end)
         }
-        val duration = if (Prefs.isFastSkipEnabled(this)) 125L else 190L
+        val duration = if (Prefs.isFastSkipEnabled(this)) 110L else 190L
         return sendGesture(path, duration, "$reason，上滑")
     }
 
@@ -761,11 +785,11 @@ class AdSkipService : AccessibilityService() {
     }
 
     /** 合并用户描述，按构建配置分享或提交。 */
-    private fun submitPendingInternal(note: String) {
+    private fun submitPendingInternal(host: android.app.Activity, note: String) {
         val report = pending ?: return
         clearPending()
         appendLog("已确认生成反馈")
-        finishReport(report.shot, note.trim(), report.scan, report.texts)
+        finishReport(host, report.shot, note.trim(), report.scan, report.texts)
     }
 
     private fun clearPending() {
@@ -773,15 +797,22 @@ class AdSkipService : AccessibilityService() {
         pending = null
     }
 
-    private fun finishReport(bmp: Bitmap?, note: String, scanSnapshot: ScanResult?, screenTexts: List<String>) {
+    private fun finishReport(
+        host: android.app.Activity,
+        bmp: Bitmap?,
+        note: String,
+        scanSnapshot: ScanResult?,
+        screenTexts: List<String>
+    ) {
         try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val dir = File(cacheDir, "feedback").apply { mkdirs() }
-            val txtFile = File(dir, "反馈_$ts.txt")
-            txtFile.writeText(buildReportText(note, scanSnapshot, screenTexts))
+            val reportText = buildReportText(note, scanSnapshot, screenTexts)
+            val txtFile = File(dir, "feedback_$ts.txt")
+            txtFile.writeText(reportText)
             var imgFile: File? = null
             if (bmp != null) {
-                val f = File(dir, "反馈_$ts.png")
+                val f = File(dir, "feedback_$ts.png")
                 try {
                     FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
                     imgFile = f
@@ -789,38 +820,47 @@ class AdSkipService : AccessibilityService() {
                 }
             }
             appendLog("反馈已生成：${txtFile.name}${if (imgFile != null) "（含截图）" else "（无截图）"}")
-            shareReport(txtFile, imgFile)
+            shareReport(host, reportText, imgFile)
         } catch (e: Exception) {
             appendLog("反馈生成失败：${e.message}")
-            Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
+            Toast.makeText(host, R.string.feedback_error, Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun shareReport(text: File, screenshot: File?) {
-        val uris = listOfNotNull(text, screenshot).mapTo(ArrayList()) {
-            FileProvider.getUriForFile(this, "$packageName.fileprovider", it)
+    private fun shareReport(host: android.app.Activity, reportText: String, screenshot: File?) {
+        // 先将完整诊断文字复制到剪贴板：微信/QQ 等应用接收图片时会忽略附带文字，复制后可直接粘贴。
+        runCatching {
+            val cm = host.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("feedback", reportText))
         }
-        val send = Intent().apply {
-            if (uris.size == 1) {
-                action = Intent.ACTION_SEND
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uris.first())
-                putExtra(Intent.EXTRA_TEXT, text.readText())
+        val send = Intent(Intent.ACTION_SEND).apply {
+            if (screenshot != null && screenshot.isFile) {
+                val imgUri = FileProvider.getUriForFile(host, "$packageName.fileprovider", screenshot)
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, imgUri)
+                putExtra(Intent.EXTRA_TEXT, reportText)
+                clipData = ClipData.newUri(host.contentResolver, "feedback_screenshot", imgUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } else {
-                action = Intent.ACTION_SEND_MULTIPLE
-                type = "*/*"
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.share_feedback))
+                putExtra(Intent.EXTRA_TEXT, reportText)
             }
-            clipData = ClipData.newUri(contentResolver, "feedback", uris.first()).apply {
-                uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+        val chooser = Intent.createChooser(send, getString(R.string.share_feedback)).apply {
+            if (send.clipData != null) {
+                clipData = send.clipData
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(send, getString(R.string.share_feedback))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show()
+            if (screenshot != null && screenshot.isFile) {
+                Toast.makeText(host, R.string.feedback_copied_with_image, Toast.LENGTH_LONG).show()
+            }
+            host.startActivity(chooser)
+        } catch (e: Exception) {
+            appendLog("打开分享面板失败：${e.message}")
+            Toast.makeText(host, R.string.share_failed, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -963,7 +1003,7 @@ class AdSkipService : AccessibilityService() {
     }
 
     private fun isPromoAd(s: String?): Boolean {
-        if (s == null || s.length > 40) return false
+        if (s == null || s.length > 60) return false
         return LIVE_AD_REGEX.containsMatchIn(s) || GAME_AD_REGEX.containsMatchIn(s)
     }
 
@@ -993,7 +1033,9 @@ class AdSkipService : AccessibilityService() {
 
     private fun appendLog(msg: String) {
         val line = tsFormat.format(Date()) + "  " + msg
-        logs.value = (logs.value + line).takeLast(120)
+        val updated = (logs.value + line).takeLast(MAX_LOG_ENTRIES)
+        logs.value = updated
+        runCatching { Prefs.saveLogs(this, updated) }
         // logcat 镜像：便于 adb 远程排查/模拟器实测（logcat -s HongGuoQingTiao）
         if (BuildConfig.DEBUG) android.util.Log.i("HongGuoQingTiao", msg)
     }

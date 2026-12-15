@@ -47,7 +47,7 @@ class FeedbackInputActivity : AppCompatActivity() {
         val submit = findViewById<Button>(R.id.btnFeedbackSubmit)
         submit.setOnClickListener {
             handled = true
-            if (!AdSkipService.submitPendingFeedback(reportId, edit.text?.toString() ?: "")) {
+            if (!AdSkipService.submitPendingFeedback(this, reportId, edit.text?.toString() ?: "")) {
                 Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
             }
             finish()

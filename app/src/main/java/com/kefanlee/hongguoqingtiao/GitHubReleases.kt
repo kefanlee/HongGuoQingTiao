@@ -15,7 +15,8 @@ import java.security.MessageDigest
 
 internal object GitHubReleases {
     private const val REPO = "kefanlee/HongGuoQingTiao"
-    const val PAGE = "https://github.com/$REPO/releases"
+    const val REPO_URL = "https://github.com/$REPO"
+    const val PAGE = "$REPO_URL/releases"
     const val APK_PATH = "update/HongGuoQingTiao.apk"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val MAX_SIZE = 128L * 1024 * 1024

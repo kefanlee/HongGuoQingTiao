@@ -29,7 +29,10 @@
                 app:drawableStartCompat="@drawable/ic_logs" />
             <TextView android:id="@+id/logView" style="@style/Detail"
                 android:background="@drawable/bg_log" android:fontFamily="monospace"
-                android:padding="14dp" android:text="@string/log_empty" android:textIsSelectable="true" />
+                android:padding="14dp" android:text="@string/log_empty" />
+            <Button android:id="@+id/btnViewLog" style="@style/OutlineButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:text="@string/btn_view_log" />
             <LinearLayout style="@style/Row" android:layout_marginTop="8dp">
                 <Button android:id="@+id/btnShareLog" style="@style/PairButton"
                     android:layout_marginEnd="5dp" android:text="@string/btn_share_log" />
@@ -40,6 +43,18 @@
 
         <LinearLayout style="@style/Panel">
             <TextView android:id="@+id/version" style="@style/Label.Section" />
+            <LinearLayout android:id="@+id/repoNoticeBox"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/bg_log"
+                android:padding="14dp" android:layout_marginBottom="10dp">
+                <TextView style="@style/Label" android:text="@string/repo_banner_title"
+                    android:textSize="14sp" android:textColor="@color/accent" />
+                <TextView style="@style/Detail" android:layout_marginTop="4dp"
+                    android:text="@string/repo_banner_body" android:textColor="@color/ink" />
+                <TextView android:id="@+id/repoUrlText" style="@style/Detail"
+                    android:layout_marginTop="6dp" android:text="@string/repo_url_display"
+                    android:textColor="@color/accent" android:textStyle="bold" />
+            </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchAutoUpdate" style="@style/Toggle"
                 android:text="@string/switch_auto_update" />
@@ -53,10 +68,16 @@
                     android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                     android:layout_marginStart="5dp" android:text="@string/btn_releases" />
             </LinearLayout>
-            <Button android:id="@+id/btnDisclaimer" style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal" android:layout_marginTop="6dp"
-                android:text="@string/btn_disclaimer" android:textColor="@color/muted" />
+            <LinearLayout style="@style/Row" android:gravity="center" android:layout_marginTop="6dp">
+                <Button android:id="@+id/btnRepo" style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/btn_repo" android:textColor="@color/accent" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="·" android:textColor="@color/muted" android:paddingHorizontal="4dp" />
+                <Button android:id="@+id/btnDisclaimer" style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/btn_disclaimer" android:textColor="@color/muted" />
+            </LinearLayout>
         </LinearLayout>
 
     </LinearLayout>

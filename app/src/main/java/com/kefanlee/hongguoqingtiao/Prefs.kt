@@ -28,6 +28,7 @@ object Prefs {
     private const val KEY_ADBLOCK = "adblock_enabled"
     private const val KEY_ADBLOCK_COUNT = "adblock_blocked_count"
     private const val KEY_ADBLOCK_CUSTOM = "adblock_custom_domains"
+    private const val KEY_LOGS = "recent_logs"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -104,4 +105,17 @@ object Prefs {
 
     fun setCustomAdDomains(ctx: Context, v: Set<String>) =
         sp(ctx).edit().putStringSet(KEY_ADBLOCK_CUSTOM, v).apply()
+
+    /** 最近 100 条运行日志（跨进程重启保留，便于随时查看） */
+    fun getSavedLogs(ctx: Context): List<String> =
+        sp(ctx).getString(KEY_LOGS, null)
+            ?.split('\n')
+            ?.filter { it.isNotBlank() }
+            ?.takeLast(AdSkipService.MAX_LOG_ENTRIES)
+            ?: emptyList()
+
+    fun saveLogs(ctx: Context, lines: List<String>) {
+        val text = lines.takeLast(AdSkipService.MAX_LOG_ENTRIES).joinToString("\n")
+        sp(ctx).edit().putString(KEY_LOGS, text).apply()
+    }
 }

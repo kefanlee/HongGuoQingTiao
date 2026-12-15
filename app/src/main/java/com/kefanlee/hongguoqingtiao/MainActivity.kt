@@ -108,14 +108,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        AdSkipService.loadSavedLogs(this)
 
         setupNavigation(savedInstanceState)
         updates = UpdateChecker(this).also { it.bind() }
-        if (Prefs.isDisclaimerAccepted(this) &&
-            intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true
-        ) {
-            intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
-            updates.checkNow()
+        if (Prefs.isDisclaimerAccepted(this)) {
+            if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true) {
+                intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
+                updates.checkNow()
+            } else if (savedInstanceState == null) {
+                updates.checkOnLaunch()
+            }
         }
         findViewById<TextView>(R.id.version).text =
             getString(R.string.version_label, BuildConfig.VERSION_NAME)
@@ -176,6 +179,7 @@ class MainActivity : AppCompatActivity() {
         setupTimings()
         val targetsText = findViewById<TextView>(R.id.targetsText)
         val logView = findViewById<TextView>(R.id.logView)
+        val btnViewLog = findViewById<Button>(R.id.btnViewLog)
         val btnClearLog = findViewById<Button>(R.id.btnClearLog)
         val btnShareLog = findViewById<Button>(R.id.btnShareLog)
 
@@ -223,6 +227,13 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
+        val openRepo = View.OnClickListener { openRepository() }
+        findViewById<View>(R.id.btnHomeRepo).setOnClickListener(openRepo)
+        findViewById<View>(R.id.btnRepo).setOnClickListener(openRepo)
+        findViewById<View>(R.id.repoNoticeBox).setOnClickListener(openRepo)
+        findViewById<View>(R.id.homeFooter).setOnClickListener {
+            showDisclaimerDialog(mandatory = false)
+        }
         findViewById<Button>(R.id.btnDisclaimer).setOnClickListener {
             showDisclaimerDialog(mandatory = false)
         }
@@ -249,9 +260,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchFastSkip.isChecked = Prefs.isFastSkipEnabled(this)
+        updateTimingControlsEnabled(switchFastSkip.isChecked)
         switchFastSkip.setOnCheckedChangeListener { v, checked ->
             MotionEffects.hapticTick(v)
             Prefs.setFastSkipEnabled(this, checked)
+            updateTimingControlsEnabled(checked)
         }
 
         switchVisualFallback.isChecked = Prefs.isVisualAdFallbackEnabled(this)
@@ -303,16 +316,10 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.toast_service_not_running, Toast.LENGTH_SHORT).show()
             }
         }
-        btnClearLog.setOnClickListener { AdSkipService.clearLogs() }
-        btnShareLog.setOnClickListener {
-            val text = AdSkipService.logs.value.joinToString("\n")
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_title))
-                putExtra(Intent.EXTRA_TEXT, text.ifEmpty { getString(R.string.log_empty) })
-            }
-            startActivity(Intent.createChooser(send, getString(R.string.btn_share_log)))
-        }
+        logView.setOnClickListener { showFullLogDialog() }
+        btnViewLog.setOnClickListener { showFullLogDialog() }
+        btnClearLog.setOnClickListener { AdSkipService.clearLogs(this) }
+        btnShareLog.setOnClickListener { shareLogs() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -338,8 +345,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch {
                     AdSkipService.logs.collect { list ->
-                        logView.text = list.takeLast(14).reversed().joinToString("\n")
+                        logView.text = list.takeLast(10).reversed().joinToString("\n")
                             .ifEmpty { getString(R.string.log_empty) }
+                        btnViewLog.text = getString(
+                            R.string.btn_view_log_fmt,
+                            list.size,
+                            AdSkipService.MAX_LOG_ENTRIES
+                        )
+                        btnViewLog.isEnabled = list.isNotEmpty()
                         btnClearLog.isEnabled = list.isNotEmpty()
                         btnShareLog.isEnabled = list.isNotEmpty()
                     }
@@ -408,6 +421,57 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun shareLogs() {
+        val text = AdSkipService.logs.value.takeLast(AdSkipService.MAX_LOG_ENTRIES).reversed().joinToString("\n")
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_title))
+            putExtra(Intent.EXTRA_TEXT, text.ifEmpty { getString(R.string.log_empty) })
+        }
+        startActivity(Intent.createChooser(send, getString(R.string.btn_share_log)))
+    }
+
+    private fun showFullLogDialog() {
+        val list = AdSkipService.logs.value.takeLast(AdSkipService.MAX_LOG_ENTRIES)
+        if (list.isEmpty()) {
+            Toast.makeText(this, R.string.log_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val content = list.reversed().joinToString("\n")
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val textView = TextView(this).apply {
+            text = content
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(getColor(R.color.ink))
+            setTextIsSelectable(true)
+            setPadding(pad, (10 * density).toInt(), pad, pad)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(textView)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.log_dialog_title_fmt, list.size, AdSkipService.MAX_LOG_ENTRIES))
+            .setView(scroll)
+            .setPositiveButton(R.string.btn_copy_log) { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("logs", content))
+                Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton(R.string.btn_share_log) { _, _ -> shareLogs() }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun openRepository() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GitHubReleases.REPO_URL)))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.update_no_browser, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openAccessibility() {
         Toast.makeText(this, R.string.status_check, Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -438,6 +502,27 @@ class MainActivity : AppCompatActivity() {
                 if (ms % 1000 == 0) getString(R.string.fallback_value, ms / 1000)
                 else getString(R.string.tenths_seconds, ms / 1000, (ms % 1000) / 100)
             }, { Prefs.setFallbackWaitMs(this, (it + 2) * 100) })
+    }
+
+    private fun updateTimingControlsEnabled(fastSkip: Boolean) {
+        val box = findViewById<View>(R.id.manualTimingsBox)
+        val delayBar = findViewById<SeekBar>(R.id.delayBar)
+        val fallbackBar = findViewById<SeekBar>(R.id.fallbackBar)
+        val delayLabel = findViewById<TextView>(R.id.delayLabel)
+        val fallbackLabel = findViewById<TextView>(R.id.fallbackLabel)
+        val manual = !fastSkip
+        delayBar.isEnabled = manual
+        fallbackBar.isEnabled = manual
+        box.alpha = if (manual) 1f else 0.42f
+        if (fastSkip) {
+            delayLabel.setText(R.string.fast_skip_override)
+            fallbackLabel.setText(R.string.fast_skip_override)
+        } else {
+            delayLabel.text = getString(R.string.delay_value, delayBar.progress * 50)
+            val ms = (fallbackBar.progress + 2) * 100
+            fallbackLabel.text = if (ms % 1000 == 0) getString(R.string.fallback_value, ms / 1000)
+            else getString(R.string.tenths_seconds, ms / 1000, (ms % 1000) / 100)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

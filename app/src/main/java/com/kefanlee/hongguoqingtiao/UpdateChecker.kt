@@ -42,6 +42,8 @@ internal class UpdateReminders(context: Context) {
 
     fun due(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 60 * 60_000L
 
+    fun launchDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 5 * 60_000L
+
     fun backgroundDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 12 * 60 * 60_000L
 
     fun checked(now: Long) {
@@ -165,6 +167,12 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
         if (!busy) check()
     }
 
+    fun checkOnLaunch() {
+        syncSwitch()
+        if (!reminders.isAutoPromptEnabled()) return
+        if (!busy && !dialogVisible && reminders.launchDue(System.currentTimeMillis())) check()
+    }
+
     fun checkOnOpen() {
         syncSwitch()
         if (!reminders.isAutoPromptEnabled()) return
@@ -179,7 +187,8 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
                 activity.lifecycle.withResumed { onChecked(release, manual) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AdSkipService.appendLogExternal("检查更新失败：${e.javaClass.simpleName}")
                 if (manual) activity.lifecycle.withResumed { failure(R.string.update_failed) }
             } finally {
                 manual = false
