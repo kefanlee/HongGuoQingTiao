@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">红果轻跳</string>
     <string name="service_label">红果轻跳 · 自动上滑</string>
-    <string name="service_desc">在红果短剧和免费漫剧中读取界面文字，识别广告并自动上滑。手动生成反馈时可附带截图和运行日志。</string>
+    <string name="service_desc">在红果短剧和免费漫剧中读取文字和控件布局，识别广告并上滑或点击跳过。手动生成反馈时可附带截图和运行日志。</string>
 
     <string name="status_on">服务运行中</string>
     <string name="status_off">服务未开启</string>
@@ -99,8 +99,9 @@
     <string name="toast_service_not_running">请先开启无障碍服务</string>
 
     <string name="count_zero_literal">0</string>
-    <string name="delay_literal">250 毫秒</string>
-    <string name="fallback_literal">3 秒</string>
+    <string name="half_seconds">%1$d.5 秒</string>
+    <string name="delay_literal">50 毫秒</string>
+    <string name="fallback_literal">0.5 秒</string>
     <string name="targets_literal">红果短剧、红果免费漫剧</string>
 
     <string name="version_label">红果轻跳 v%1$s · kefanlee</string>
@@ -116,7 +117,7 @@
     <string name="auto_detail">倒计时结束后自动翻到下一集</string>
     <string name="block_detail">通过本地 VPN 过滤广告域名</string>
     <string name="block_count">已过滤 %1$d 次广告请求</string>
-    <string name="visual_detail">画面文字很少时尝试上滑。误翻页时可关闭。</string>
+    <string name="visual_detail">根据播放器、底部箭头和推广卡片识别直播、试玩及横屏广告。误翻页时可关闭。</string>
     <string name="delay_title">倒计时结束后延迟</string>
     <string name="fallback_title">无倒计时广告等待</string>
     <string name="timing_title">上滑时机</string>
@@ -133,5 +134,5 @@
     <string name="feedback_error">生成反馈失败，请稍后重试</string>
     <string name="log_share_title">红果轻跳运行日志</string>
     <string name="help_title">使用指南与权限说明</string>
-    <string name="help_message">1. 在系统无障碍设置中启用「红果轻跳 · 自动上滑」。服务可读取界面文字并执行滑动手势。\n\n2. 保持「自动上滑」开启，打开红果短剧或红果免费漫剧。遇到误翻页，可在「规则」中延长等待时间或关闭画面识别。\n\n3. 拦截广告请求是可选功能，使用本地 VPN 过滤设备的 DNS 查询，可能与其他 VPN 冲突。\n\n累计次数按跳过动作统计，包含重试。</string>
+    <string name="help_message">1. 在系统无障碍设置中启用「红果轻跳 · 自动上滑」。服务会读取文字和控件布局，执行上滑或点击跳过。\n\n2. 保持「自动上滑」开启，打开红果短剧或红果免费漫剧。遇到误翻页，可在「规则」中延长等待时间或关闭画面识别。\n\n3. 拦截广告请求是可选功能，使用本地 VPN 过滤设备的 DNS 查询，可能与其他 VPN 冲突。\n\n累计次数按跳过动作统计，包含重试。</string>
 </resources>

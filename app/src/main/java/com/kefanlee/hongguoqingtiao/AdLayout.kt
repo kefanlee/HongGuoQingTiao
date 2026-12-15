@@ -1,0 +1,99 @@
+package com.kefanlee.hongguoqingtiao
+
+import android.graphics.Rect
+
+/** Collect geometry within a single window. No screenshot, pixel capture or remote lookup. */
+internal class AdLayout(private val frame: Rect) {
+    enum class Kind(val label: String) {
+        LIVE("直播播放器与底部箭头"),
+        PLAYABLE("试玩画面与底部箭头"),
+        WIDE("横屏推广侧栏已展开"),
+        WIDE_WAIT("横屏推广卡片尚未展开"),
+        EMBEDDED("内嵌推广画面")
+    }
+
+    private var pager = false
+    private var hiddenEpisodes = false
+    private var live = false
+    private var web = false
+    private var surfaceBottom = 0
+    private var arrowTop = 0
+    private var adContainer = false
+    private var verticalCreative = false
+    private var sidePanel = false
+    private var smallCard = false
+    private var leftIcon = false
+    private var rightIcon = false
+    var program = false
+        private set
+    private val landscape = frame.width() > frame.height()
+
+    fun observe(
+        name: String?, id: String?, box: Rect, visible: Boolean, leaf: Boolean,
+        text: String?, desc: String?
+    ) {
+        if (!visible) {
+            if (text == "选集" || desc == "选集") hiddenEpisodes = true
+            // The certification line can remain on the current episode even with controls hidden.
+            if (!box.isEmpty && frame.contains(box.centerX(), box.centerY()) &&
+                (text?.contains("剧备字") == true || desc?.contains("剧备字") == true)
+            ) program = true
+            return
+        }
+        if (isProgramControl(text) || isProgramControl(desc)) program = true
+        val w = frame.width()
+        val h = frame.height()
+        val full = box.width() >= w * .80f && box.height() >= h * .65f
+        if (full) {
+            if (name?.endsWith("ViewPager") == true || name?.endsWith("ViewPager2") == true) pager = true
+            if (id == "container") adContainer = true
+            val stream = id == "ttlive_player_render_view"
+            val webView = name?.endsWith("WebView") == true
+            if (stream) live = true
+            if (webView) web = true
+            if (stream || webView || name?.endsWith("TextureView") == true ||
+                name?.endsWith("SurfaceView") == true || name?.endsWith("VideoView") == true
+            ) surfaceBottom = box.bottom
+        }
+        if (name?.endsWith("ImageView") == true && leaf && id == null && text == null && desc == null) {
+            val x = (box.exactCenterX() - frame.left) / w
+            val y = (box.exactCenterY() - frame.top) / h
+            if (x in 0.22f..0.78f && y > .85f && box.height() <= h * .09f &&
+                box.width() <= w * .14f && box.width().toFloat() / box.height() in .45f..2.4f
+            ) arrowTop = box.top
+            if (y < .23f && box.height() < h * .13f) {
+                if (x < .18f) leftIcon = true
+                if (x > .82f) rightIcon = true
+            }
+        }
+        if (!landscape) return
+        // A portrait creative is centered between the back icon and a separate promotion panel.
+        if (box.height() >= h * .82f && box.width() in (w * .15f).toInt()..(w * .44f).toInt() &&
+            kotlin.math.abs(box.centerX() - frame.centerX()) <= w * .08f
+        ) verticalCreative = true
+        if (box.left >= frame.left + w * .55f && box.width() >= w * .22f &&
+            box.right >= frame.right - w * .03f
+        ) {
+            if (box.height() >= h * .7f) sidePanel = true
+            if (box.top >= frame.top + h * .62f && box.height() >= h * .12f) smallCard = true
+        }
+    }
+
+    fun classify(textCount: Int, chip: Boolean): Kind? {
+        if (program) return null
+        if (landscape && adContainer && verticalCreative && (chip || (pager && leftIcon && rightIcon))) {
+            if (sidePanel) return Kind.WIDE
+            if (smallCard) return Kind.WIDE_WAIT
+        }
+        if (textCount > 5 || surfaceBottom == 0) return null
+        val arrow = arrowTop >= surfaceBottom - frame.height() * .015f && arrowTop > 0
+        if (arrow && live) return Kind.LIVE
+        if (arrow && (pager || hiddenEpisodes || chip)) return Kind.PLAYABLE
+        if ((live || web) && hiddenEpisodes && pager && textCount <= 2) return Kind.EMBEDDED
+        return null
+    }
+
+    private fun isProgramControl(value: String?): Boolean =
+        value != null && (value == "选集" || value == "全屏观看" || value.contains("剧备字") ||
+            value.startsWith("剧评") || value.startsWith("全部剧评") || value == "写剧评")
+}

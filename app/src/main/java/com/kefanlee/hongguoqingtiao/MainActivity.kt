@@ -372,8 +372,12 @@ class MainActivity : AppCompatActivity() {
         }
         bind(R.id.delayBar, R.id.delayLabel, Prefs.getExtraDelayMs(this) / 50,
             { getString(R.string.delay_value, it * 50) }, { Prefs.setExtraDelayMs(this, it * 50) })
-        bind(R.id.fallbackBar, R.id.fallbackLabel, Prefs.getFallbackWaitMs(this) / 1000 - 1,
-            { getString(R.string.fallback_value, it + 1) }, { Prefs.setFallbackWaitMs(this, (it + 1) * 1000) })
+        bind(R.id.fallbackBar, R.id.fallbackLabel, Prefs.getFallbackWaitMs(this) / 500 - 1,
+            {
+                val ms = (it + 1) * 500
+                if (ms % 1000 == 0) getString(R.string.fallback_value, ms / 1000)
+                else getString(R.string.half_seconds, ms / 1000)
+            }, { Prefs.setFallbackWaitMs(this, (it + 1) * 500) })
     }
 
     override fun onResume() {

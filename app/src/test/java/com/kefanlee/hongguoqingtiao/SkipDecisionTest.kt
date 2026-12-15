@@ -31,15 +31,15 @@ class SkipDecisionTest {
         AdSkipService.clearLogs()
     }
 
-    @Test fun isolatedUnlockHintMustPersistAndRestartAfterGap() {
+    @Test fun isolatedHintNeedsAnotherVisibleFrameAndResetsOnDisappearance() {
+        val planner = SkipPlanner()
         val hint = ScanResult().apply { unlocked = true }
-        for (t in listOf(60_000L, 60_700L, 62_000L, 62_700L)) {
-            service.handleInTarget(hint, t)
-            assertEquals(State.MONITORING, AdSkipService.state.value)
-        }
-        service.handleInTarget(hint, 63_200L)
-        assertEquals(State.AD_FALLBACK, AdSkipService.state.value)
-        assertEquals(0, AdSkipService.skipCount.value)
+        fun scan(t: Long, result: ScanResult) = planner.next(result, t, true, 500, 50).action
+        assertEquals(null, scan(60_000, hint))
+        assertEquals(null, scan(60_100, ScanResult()))
+        assertEquals(null, scan(60_200, hint))
+        assertEquals(null, scan(60_350, hint))
+        assertEquals(SkipPlanner.Action.SWIPE, scan(60_380, hint))
     }
 
     @Test fun multiWindowPreservesSplitCountdownUntilNumbersAreReadable() {
@@ -51,7 +51,7 @@ class SkipDecisionTest {
         combined.mergeFrom(ScanResult().apply { countdownSec = 5 })
         service.handleInTarget(combined, 61_000L)
         assertEquals(State.AD_COUNTDOWN, AdSkipService.state.value)
-        assertEquals(6, AdSkipService.countdownRemain.value)
+        assertEquals(5, AdSkipService.countdownRemain.value)
         assertEquals(0, AdSkipService.skipCount.value)
     }
 

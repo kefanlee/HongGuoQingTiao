@@ -28,16 +28,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 核心无障碍服务，工作流程：
- * 1. 定时检查前台窗口，判断是否为目标 App（红果短剧 com.phoenix.read / 红果免费漫剧 com.kylin.read）
- * 2. 遍历视图树读取屏幕文字，识别三类广告特征：
- *    - 「N秒后可继续上滑观看短剧」倒计时提示（主特征）
- *    - 右上角「广告」角标（含无倒计时的广告，走兜底等待后上滑）
- *    - 「跳过」按钮（出现即点击）
- * 3. 倒计时归零 / 兜底等待到点后，模拟上滑手势进入下一集；翻页失败自动重试
- *
- * 识别基于无障碍节点文字，在本机完成，不联网。
- * 默认隐藏反馈悬浮球；断网时自动暂停，避免把断网页面误判成广告。
+ * 红果在前台时合并窗口变化、滚动事件和定时扫描，在本机读取可见文字及控件布局。
+ * 根据倒计时、跳过按钮、播放器和推广卡片判断上滑时机。每次重试前重新核对页面。
+ * 识别无需截图。仅在用户主动反馈时抓取画面。
  */
 class AdSkipService : AccessibilityService() {
 
@@ -56,10 +49,10 @@ class AdSkipService : AccessibilityService() {
          * 带单位「广告 15s」、不带单位「广告 15」（部分横屏/竖屏视频广告只显示纯数字）。
          * 严格限定整段文字形态与数值上限（≤90），避免把「广告 100 元」等误判成秒数。
          */
-        val CHIP_COUNTDOWN_REGEX = Regex("""广告\s*(\d{1,3})\s*[sS秒]?(?![a-zA-Z0-9])\s*$""")
+        val CHIP_COUNTDOWN_REGEX = Regex("""广告(\d{1,2})[sS秒]?""")
 
-        /** 「跳过 5」「跳过广告 5」这类带倒数数字的跳过按钮：数字未归零前不可用，不点击 */
-        val SKIP_WITH_COUNTDOWN_REGEX = Regex("""跳过[^0-9]{0,4}\d+""")
+        private val SKIP_BUTTON = Regex("""^(?:跳过(?:广告)?(?:[|｜·]?\d{1,2}[sS秒]?)?|\d{1,2}[sS秒]?[|｜·]?跳过(?:广告)?)$""")
+        private const val SPLASH_BUTTON = "tt_splash_skip_btn"
 
         /**
          * 倒计时尾部文案（不含数字），用于「数字与文案被渲染成两个独立节点」的广告布局。
@@ -77,7 +70,7 @@ class AdSkipService : AccessibilityService() {
          * 必须以「上滑」开头：锁定期文案「N秒后可继续上滑观看短剧」也含「上滑观看」，
          * 但以「N秒后」开头，用锚定开头来区分；「上滑查看详情」（进商城）不匹配。
          */
-        val UNLOCK_HINT_REGEX = Regex("""^[^0-9]{0,4}上滑[^0-9]{0,4}?(继续|观看|进入|下一集)""")
+        private val UNLOCK_HINT_REGEX = Regex("""^[↑︿∧^>›》]*向?上(?:滑动?|划)(?:可)?(?:继续(?:观?看)?(?:短剧|漫剧|下一集|剧集|视频)?|观?看(?:短剧|漫剧|下一集)|进入下一集|下一集)[↑︿∧^>›》!！。]*$""")
 
         /** 红果拒绝滑动时的提示「倒计时结束后即可滑动」：出现说明仍在锁定期，应顺延重试 */
         val LOCKED_TOAST_REGEX = Regex("""倒计时结束后""")
@@ -98,56 +91,9 @@ class AdSkipService : AccessibilityService() {
 
         private const val AD_LABEL = "广告"
 
-        // ---- 扫描节奏 ----
         private const val POLL_INTERVAL_MS = 350L
-        // 与一键反馈的文字转储（900）保持同一预算：广告 SDK 的视图树常有
-        // 数百个无文字节点，预算太小会在走到特征文字前耗尽，造成"转储能看到、
-        // 扫描却漏检"的漏报
-        private const val WINDOW_NODE_LIMIT = 900   // 每个窗口扫描的节点上限（多窗口合并）
-
-        // ---- 跳过时机 ----
-        private const val DEADLINE_BUFFER_MS = 350L       // 倒计时归零后等 UI 稳定
-        private const val AFTER_SWIPE_COOLDOWN_MS = 4000L // 跳过尝试后的冷却（等翻页动画和加载完成）
-        private const val AD_GONE_GRACE_MS = 2000L        // 倒计时文字消失多久视为广告已不在
-        private const val CHIP_CONFIRM_MS = 700L          // 角标需连续出现约2个扫描周期才认定，防单帧误判
-        private const val HINT_ONLY_CONFIRM_MS = 1200L    // 「上滑继续看短剧」提示持续出现多久即视为广告（各类型通用信号）
-        private const val UNLOCK_BLINK_GRACE_MS = 900L    // 提示闪断宽限：间隔多久内重新出现仍算连续
-        private const val MAX_ATTEMPTS = 8                // 同一波广告最多尝试次数（覆盖被锁定期拒绝后的重试）
-        private const val RETRY_GAP_MS = 3500L            // 重试间隔（放宽以减少滑动打扰）
-        // 快节奏档（分类优化）：直播推广页/画面型兜底这类整页广告会一直卡住用户，
-        // 且没有红果锁定期拒绝的风险，动作间隔缩到 2 秒档尽快退出；
-        // 倒计时类广告仍走上面的慢节奏，避免与锁定期顶撞
-        private const val FAST_RETRY_COOLDOWN_MS = 2000L
-        private const val FAST_RETRY_GAP_MS = 1800L
-        private const val LOCKED_WAVE_LIMIT_MS = 25000L   // 锁定期广告等待正向信号的上限，超时复位重新判定
-        private const val AD_BLINK_GRACE_MS = 800L        // 广告特征闪断（UI重绘瞬间）的宽限，不重新计时
-        // ---- 画面型广告兜底（可选功能，默认开启）----
-        private const val EMPTY_TREE_CONFIRM_MS = 5000L   // 屏幕几乎读不到文字持续多久判定为画面型广告
-        private const val EMPTY_BLIP_GRACE_MS = 3000L     // 闪断宽限：短暂读到文字（界面重绘）不清零计时
-        private const val EMPTY_FLIP_MAX = 4              // 窗口内最多尝试次数（防误翻连环；直播类广告常连续多条，2 次不够）
-        private const val EMPTY_FLIP_WINDOW_MS = 300000L  // 次数统计窗口
-        private const val FALLBACK_TOTAL_LIMIT_MS = 45000L // 一波广告自动跳过的总时长上限，超时放弃
-        // 用户触碰屏幕后多久内禁止空屏翻页：暂停视频/浏览页面时控件隐藏会让整屏
-        // 变成 0 文字，与无文字直播广告在视图树里一模一样；而真实广告是系统自动
-        // 插入的（用户不会恰好在触屏），触摸静止 12 秒后兜底才恢复工作
-        private const val USER_TOUCH_QUIET_MS = 12000L
-
-        // ---- 上滑手势（按屏幕宽高比例计算，手机/平板/横竖屏通用）----
-        // 常规起手：从屏幕下部起手，长距离快速滑动
-        private const val SWIPE_DURATION_MS = 220L
-        private const val SWIPE_START_FRACTION_PORTRAIT = 0.80f
-        private const val SWIPE_END_FRACTION_PORTRAIT = 0.16f
-        private const val SWIPE_START_FRACTION_LANDSCAPE = 0.78f
-        private const val SWIPE_END_FRACTION_LANDSCAPE = 0.18f
-        // 上部起手：直播购物类广告底部是可滚动商品面板，从下部起手手势会被
-        // 面板拦截导致翻页失败；改为从画面上部起手（避开面板），速度更快。
-        // 起手点位于 0.60 屏高：品牌直播页中部的商品墙会吸收手势，
-        // 起手更高 + 更长行程才能越过手势吸收区
-        private const val SWIPE_UPPER_DURATION_MS = 220L
-        private const val SWIPE_UPPER_START_PORTRAIT = 0.60f
-        private const val SWIPE_UPPER_END_PORTRAIT = 0.03f
-        private const val SWIPE_UPPER_START_LANDSCAPE = 0.60f
-        private const val SWIPE_UPPER_END_LANDSCAPE = 0.04f
+        private const val MIN_SCAN_GAP_MS = 100L
+        private const val WINDOW_NODE_LIMIT = 900
 
         // ---- 供 UI 订阅的状态 ----
         val running = MutableStateFlow(false)
@@ -206,25 +152,12 @@ class AdSkipService : AccessibilityService() {
         }
     }
 
-    /** IDLE=无广告 COUNTING=倒计时中 FALLBACK=有「广告」角标但无倒计时（兜底等待/重试） */
-    private enum class Mode { IDLE, COUNTING, FALLBACK }
-
     private val mainHandler = Handler(Looper.getMainLooper())
     private val tsFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-    private var mode = Mode.IDLE
-    private var deadlineAt = 0L            // elapsedRealtime 时刻的下次动作时间
-    private var hardDeadlineAt = 0L        // 倒计时的硬超时点：文字卡死不动时兜底强制滑动
-    private var lastCountdownSeenAt = 0L
-    private var cooldownUntil = 0L
-    private var chipFirstSeenAt = 0L       // 「广告」角标首次出现时间（连续出现判定用）
-    private val unlockHint = SignalWindow(HINT_ONLY_CONFIRM_MS, UNLOCK_BLINK_GRACE_MS)
-    private var lastSheetLikely = false    // 最近一轮扫描是否发现底部商品面板（决定上滑起手位置）
-    private var lastAdSeenAt = 0L          // 最近一次见到广告特征的时间（闪断宽限判定用）
-    private var fallbackSinceAt = 0L       // 本波广告兜底流程的开始时间（总时长上限用）
-    private var retryCount = 0             // 当前这波广告已尝试次数
-    private var lockToastSeenAt = 0L       // 本波广告见到「倒计时结束后才可滑动」的时间（0=未见）
-    private var countingUnknownSec = false // 当前倒计时为「拆分布局且秒数未知」：只能等文案消失后上滑
+    private val planner = SkipPlanner()
+    private var lastSheetLikely = false
+    private var activeFrame: Rect? = null
     private var offlineLogged = false      // 断网提示只记一次，避免日志刷屏
     private var lastScan: ScanResult? = null          // 最近一轮扫描结果（反馈用）
     private var lastForegroundPackage: String? = null // 最近一次前台包名（反馈用）
@@ -243,33 +176,29 @@ class AdSkipService : AccessibilityService() {
         clearPending()
         appendLog("反馈描述长时间未提交，本次反馈已自动放弃")
     }
-    private val emptyScreen = SignalWindow(EMPTY_TREE_CONFIRM_MS, EMPTY_BLIP_GRACE_MS)
-    private val emptyFlipTimes = ArrayDeque<Long>()   // 画面型广告兜底上滑的时间记录（限额用）
-    private var lastEmptyBackAt = 0L                  // 最近一次对空屏用系统返回键的时间（每窗口最多一次）
-    private var lastUserTouchAt = 0L                  // 最近一次用户触碰屏幕的时间（空屏翻页防误翻闸门）
+    private var scheduledAt = Long.MAX_VALUE
+    private var lastScanAt = -MIN_SCAN_GAP_MS
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            try {
-                scanOnce()
-            } catch (e: Exception) {
-                appendLog("扫描出错: ${e.message}")
-            }
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
-        }
-    }
-
-    private val kicker = Runnable {
+    // Content changes, retries and the periodic poll share one pending scan. A stream of
+    // accessibility events must neither starve the deadline nor enqueue hundreds of scans.
+    private val ticker = Runnable {
+        scheduledAt = Long.MAX_VALUE
+        lastScanAt = SystemClock.elapsedRealtime()
         try {
             scanOnce()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            appendLog("扫描出错: ${e.message}")
         }
+        scheduleScan(POLL_INTERVAL_MS)
     }
 
-    /** 到点即时触发一次扫描，消除轮询相位带来的额外等待 */
-    private fun scheduleDeadlineKick(delayMs: Long) {
-        mainHandler.removeCallbacks(kicker)
-        if (delayMs > 50) mainHandler.postDelayed(kicker, delayMs)
+    private fun scheduleScan(delayMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val at = maxOf(now + delayMs, lastScanAt + MIN_SCAN_GAP_MS)
+        if (at >= scheduledAt) return
+        mainHandler.removeCallbacks(ticker)
+        scheduledAt = at
+        mainHandler.postDelayed(ticker, at - now)
     }
 
     override fun onServiceConnected() {
@@ -288,7 +217,8 @@ class AdSkipService : AccessibilityService() {
         val orient = if (dm.heightPixels >= dm.widthPixels) "竖屏" else "横屏"
         appendLog("服务已启动 v${BuildConfig.VERSION_NAME}（屏幕 ${dm.widthPixels}×${dm.heightPixels}，$orient）")
         mainHandler.removeCallbacks(ticker)
-        mainHandler.post(ticker)
+        scheduledAt = Long.MAX_VALUE
+        scheduleScan(0L)
     }
 
     override fun onDestroy() {
@@ -308,12 +238,11 @@ class AdSkipService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         when (event?.eventType) {
-            // 记录用户真实触摸（本服务注入的手势也可能触发该事件，属可接受的保守误伤）：
-            // 空屏翻页据此避开用户正在暂停/浏览的场景，防止把正常视频误当广告翻掉
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ->
-                lastUserTouchAt = SystemClock.elapsedRealtime()
-            // 以轮询为主；窗口切换事件用来加快响应
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> mainHandler.post(kicker)
+                planner.touch(SystemClock.elapsedRealtime())
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> scheduleScan(0L)
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED ->
+                if (event.packageName?.toString() in Prefs.DEFAULT_TARGETS) scheduleScan(35L)
             else -> Unit
         }
     }
@@ -334,6 +263,10 @@ class AdSkipService : AccessibilityService() {
         val offline = !isOnline()
         val targets = Prefs.getTargetPackages(this)
         val inTarget = pkg != null && pkg in targets
+        if (lastForegroundPackage != pkg) {
+            planner.reset()
+            lastScan = null
+        }
         lastForegroundPackage = pkg
         feedbackOverlay.setVisible(this, !offline && inTarget)
         if (offlineLogged != offline) {
@@ -341,38 +274,54 @@ class AdSkipService : AccessibilityService() {
             appendLog(if (offline) "网络已断开，自动跳过暂停" else "网络已恢复，继续监测")
         }
         if (offline || !inTarget || !Prefs.isAutoSwipeEnabled(this)) {
-            // 即使仍在 IDLE 也可能已累计了部分确认时间，不能带到下一次进入红果。
-            resetToIdle()
+            // 切换应用或暂停时立即丢弃之前累计的确认时间。
+            planner.reset()
+            activeFrame = null
             publishState(State.IDLE, -1)
             return
         }
 
-        val now = SystemClock.elapsedRealtime()
-        if (now < cooldownUntil) {
-            // 刚执行过跳过动作，给界面切换留时间
-            publishState(if (mode == Mode.COUNTING) State.AD_COUNTDOWN else State.MONITORING, -1)
+        val found = scanAllWindows(root, pkg)
+        // A scan can span multiple accessibility events. Never apply stale gestures to another app.
+        val current = rootInActiveWindow
+        if (current?.packageName?.toString() != pkg || current?.windowId != root.windowId) {
+            planner.reset()
             return
         }
-
-        // 广告可能渲染在独立窗口（浮层）里，遍历目标应用的所有窗口一起扫描
-        handleInTarget(scanAllWindows(root, targets), now)
+        handleInTarget(found, SystemClock.elapsedRealtime())
     }
 
-    /** 合并扫描目标应用的所有窗口：rootInActiveWindow 不一定包含广告浮层所在的窗口 */
-    private fun scanAllWindows(activeRoot: AccessibilityNodeInfo, targets: Set<String>): ScanResult {
-        val merged = ScanResult()
-        val roots = ArrayList<AccessibilityNodeInfo>()
-        try {
-            for (w in windows) {
-                val r = w.root ?: continue
-                val rp = r.packageName?.toString() ?: continue
-                if (rp in targets) roots.add(r)
-            }
-        } catch (_: Exception) {
+    private fun scanAllWindows(activeRoot: AccessibilityNodeInfo, pkg: String): ScanResult {
+        val display = displayFrame()
+        val frame = windowFrame(activeRoot, display)
+        activeFrame = frame
+        val merged = findAdSignature(activeRoot, WINDOW_NODE_LIMIT, frame)
+        // Keep the active root even if Android only returns overlay windows in this snapshot.
+        val others = runCatching { windows }.getOrNull().orEmpty()
+        for (window in others) {
+            if (window.id == activeRoot.windowId) continue
+            val other = runCatching { window.root }.getOrNull() ?: continue
+            if (other.packageName?.toString() != pkg) continue
+            merged.mergeFrom(findAdSignature(other, WINDOW_NODE_LIMIT, windowFrame(other, display)))
         }
-        if (roots.isEmpty()) roots.add(activeRoot)
-        for (r in roots) merged.mergeFrom(findAdSignature(r, WINDOW_NODE_LIMIT))
         return merged
+    }
+
+    @Suppress("DEPRECATION")
+    private fun displayFrame(): Rect {
+        val size = android.graphics.Point()
+        getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.getRealSize(size)
+        val dm = resources.displayMetrics
+        return Rect(0, 0, size.x.takeIf { it > 0 } ?: dm.widthPixels, size.y.takeIf { it > 0 } ?: dm.heightPixels)
+    }
+
+    internal fun windowFrame(root: AccessibilityNodeInfo, display: Rect): Rect {
+        val frame = Rect()
+        root.getBoundsInScreen(frame)
+        // Some full-screen player roots are offset by almost an entire screen during paging.
+        // Their visible children still use absolute display coordinates.
+        if (frame.isEmpty || !display.contains(frame.centerX(), frame.centerY())) return Rect(display)
+        return if (frame.intersect(display)) frame else Rect(display)
     }
 
     internal class ScanResult {
@@ -390,11 +339,16 @@ class AdSkipService : AccessibilityService() {
         var textNodeCount: Int = 0          // 屏幕内可读文字节点数（0=画面型广告特征）
         var mallPromoAd: Boolean = false    // 商城推广卡片广告特征（可读文字极少，含"商城好物省心选"）
         var skipNode: AccessibilityNodeInfo? = null
-        var backBounds: Rect? = null // 推广页左上角「返回」文字位置：上滑无效时按坐标点按退出
+        var visualKind: AdLayout.Kind? = null
+        var program = false
+        var skipBounds: Rect? = null
+        var chipTimer = false
 
         fun mergeFrom(f: ScanResult) {
             countdownUnknown = countdownUnknown || f.countdownUnknown
-            if (f.countdownSec > countdownSec) {
+            if (f.countdownSec >= 0 && (countdownSec < 0 || (chipTimer && !f.chipTimer) ||
+                    (chipTimer == f.chipTimer && f.countdownSec > countdownSec))) {
+                chipTimer = f.chipTimer
                 countdownSec = f.countdownSec
                 countdownText = f.countdownText
             }
@@ -414,24 +368,18 @@ class AdSkipService : AccessibilityService() {
             if (!lockedToast && f.lockedToast) lockedToast = true
             if (!mallPromoAd && f.mallPromoAd) mallPromoAd = true
             textNodeCount += f.textNodeCount
-            if (skipNode == null) skipNode = f.skipNode
-            if (backBounds == null) backBounds = f.backBounds
+            if (skipNode == null && skipBounds == null) {
+                skipNode = f.skipNode
+                skipBounds = f.skipBounds
+            }
+            if (visualKind == null || f.visualKind == AdLayout.Kind.WIDE_WAIT) visualKind = f.visualKind
+            program = program || f.program
         }
     }
 
-    private fun findAdSignature(root: AccessibilityNodeInfo, nodeLimit: Int): ScanResult {
-        // 可视范围以「窗口根节点的实际边界」为准：横屏旋转或视频窗口模式下
-        // displayMetrics 可能滞后/与真实窗口不一致，导致倒计时文字被误判为
-        // 屏幕外而漏检——漏检就会走兜底盲翻，触发红果锁定期提示
-        val frame = Rect()
-        try {
-            root.getBoundsInScreen(frame)
-        } catch (_: Exception) {
-        }
-        if (frame.isEmpty || frame.width() <= 0 || frame.height() <= 0) {
-            val dm = resources.displayMetrics
-            frame.set(0, 0, dm.widthPixels, dm.heightPixels)
-        }
+    internal fun findAdSignature(root: AccessibilityNodeInfo, nodeLimit: Int, frame: Rect): ScanResult {
+        val layout = AdLayout(frame)
+        val bounds = Rect()
         val result = ScanResult()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
@@ -442,18 +390,30 @@ class AdSkipService : AccessibilityService() {
         while (queue.isNotEmpty() && visited < nodeLimit) {
             val node = queue.removeFirst()
             visited++
-            // 归一化特殊空白/全角字符，避免"显示一样却匹配不上"
+            // 归一化特殊空白和全角字符，避免界面排版差异影响匹配。
             val text = normalizeText(node.text?.toString())
             val desc = normalizeText(node.contentDescription?.toString())
 
-            if (text == null && desc == null) {
-                collectChildren(node, queue)
-                continue
+            node.getBoundsInScreen(bounds)
+            val visible = node.isVisibleToUser && !bounds.isEmpty && frame.contains(bounds.centerX(), bounds.centerY())
+            val id = node.viewIdResourceName?.substringAfterLast('/')
+            layout.observe(node.className?.toString(), id, bounds, visible, node.childCount == 0, text, desc)
+            if (visible && result.skipNode == null && result.skipBounds == null && node.isEnabled &&
+                (id == SPLASH_BUTTON || isSkipText(text) || isSkipText(desc)) &&
+                !isWaitingToSkip(text) && !isWaitingToSkip(desc)
+            ) {
+                val compact = bounds.width() <= frame.width() * .45f && bounds.height() <= frame.height() * .20f
+                val corner = bounds.centerY() < frame.top + frame.height() * .30f ||
+                    bounds.centerY() > frame.bottom - frame.height() * .30f
+                val skip = node.findClickableSelfOrParent(frame)
+                // A numeric label without a clickable button may still be counting down.
+                if (compact && (skip != null || id == SPLASH_BUTTON ||
+                        (corner && listOfNotNull(text, desc).none { value -> value.any { it.isDigit() } }))) {
+                    result.skipNode = skip
+                    if (corner || id == SPLASH_BUTTON) result.skipBounds = Rect(bounds)
+                }
             }
-            // 铁律：只认屏幕上真实可见的节点。
-            // 翻页容器里刚滑过去的页面仍留在视图树中（屏幕外），
-            // 不过滤会把上一页的广告当成当前页的广告，造成连翻多页
-            if (!isVisibleOnScreen(node, frame)) {
+            if (!visible || (text == null && desc == null)) {
                 collectChildren(node, queue)
                 continue
             }
@@ -462,34 +422,24 @@ class AdSkipService : AccessibilityService() {
                 val mallHit = { s: String? -> s != null && s.length <= 40 && MALL_PROMO_REGEX.containsMatchIn(s) }
                 if (mallHit(text) || mallHit(desc)) result.mallPromoAd = true
             }
-            if (result.countdownSec < 0) {
-                if (text != null) {
-                    result.countdownSec = matchCountdown(text)
-                    if (result.countdownSec >= 0) result.countdownText = text.take(24)
-                }
-                if (result.countdownSec < 0 && desc != null) {
-                    result.countdownSec = matchCountdown(desc)
-                    if (result.countdownSec >= 0) result.countdownText = desc.take(24)
-                }
-            }
-            // 拆分布局采集：纯数字节点（「5」「5s」）与倒计时尾部文案节点（「后可继续上滑观看」）
-            if (numberCandidates.size < 4 && text != null) {
-                val nm = COUNTDOWN_NUMBER_REGEX.find(text)
-                if (nm != null) {
-                    val v = nm.groupValues[1].toIntOrNull()
-                    if (v != null && v in 0..90) {
-                        val r = Rect()
-                        node.getBoundsInScreen(r)
-                        numberCandidates.add(v to r)
+            for (value in listOfNotNull(text, desc)) {
+                val sec = matchCountdown(value)
+                if (sec >= 0) {
+                    val chip = CHIP_COUNTDOWN_REGEX.matches(value)
+                    if (chip && !isInAdChipCorner(node, frame)) continue
+                    if (result.countdownSec < 0 || (result.chipTimer && !chip) ||
+                        (result.chipTimer == chip && sec > result.countdownSec)) {
+                        result.countdownSec = sec
+                        result.countdownText = value.take(24)
+                        result.chipTimer = chip
                     }
                 }
-            }
-            if (tailBounds == null) {
-                val cand = text ?: desc
-                if (cand != null && cand.length <= 16 && COUNTDOWN_TAIL_REGEX.containsMatchIn(cand)) {
-                    val r = Rect()
-                    node.getBoundsInScreen(r)
-                    tailBounds = r
+                if (numberCandidates.size < 16) {
+                    val number = COUNTDOWN_NUMBER_REGEX.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull()
+                    if (number != null && number in 0..90) numberCandidates.add(number to Rect(bounds))
+                }
+                if (tailBounds == null && value.length <= 24 && COUNTDOWN_TAIL_REGEX.containsMatchIn(value)) {
+                    tailBounds = Rect(bounds)
                 }
             }
             if (!result.adChip && (isAdLabel(text) || isAdLabel(desc))) {
@@ -516,34 +466,21 @@ class AdSkipService : AccessibilityService() {
             ) {
                 result.lockedToast = true
             }
-            if (result.skipNode == null && (isSkipText(text) || isSkipText(desc))) {
-                result.skipNode = node.findClickableSelfOrParent()
-            }
-            // 推广页（品牌直播等）的「返回」是唯一可靠出口：页面中部的直播画面与
-            // 商品墙会吸收上滑手势，导致反复上滑翻不出页面。仅捕获精确的「返回」，
-            // 避免误抓普通页面的「返回首页」等。#24 实测该按钮视图层级内无可点击
-            // 节点、ACTION_CLICK 全部失败，因此只记坐标，用点按手势触发
-            if (result.backBounds == null && ("返回" == text || "返回" == desc)) {
-                val r = Rect()
-                node.getBoundsInScreen(r)
-                if (!r.isEmpty) result.backBounds = r
-            }
             collectChildren(node, queue)
         }
-        // 组装：单节点都匹配不到时，把「数字节点 + 尾部文案节点」就近配对还原倒计时。
-        // 仅在广告上下文（右上角角标/推广特征）内启用，避免剧集列表等页面的
-        // 「数字 + 后…继续」文字被误组装成倒计时
-        if (result.countdownSec < 0 && tailBounds != null &&
-            (result.adChip || result.promoAd || result.mallPromoAd)
-        ) {
-            val tb = tailBounds!!
+        result.visualKind = layout.classify(result.textNodeCount, result.adChip)
+        result.program = layout.program
+        if ((result.countdownSec < 0 || result.chipTimer) && tailBounds != null) {
+            val tb = tailBounds
+            result.chipTimer = false
+            result.countdownSec = -1
             var bestVal = -1
             var bestDist = Int.MAX_VALUE
             for ((v, r) in numberCandidates) {
                 // 同一行的相邻控件：纵向几乎对齐、横向距离有限
                 val dy = kotlin.math.abs(r.centerY() - tb.centerY())
                 val dx = kotlin.math.abs(r.centerX() - tb.centerX())
-                if (dy <= 90 && dx <= 900 && dx + dy < bestDist) {
+                if (dy <= maxOf(tb.height(), r.height()) && dx <= frame.width() * .52f && dx + dy < bestDist) {
                     bestDist = dx + dy
                     bestVal = v
                 }
@@ -570,7 +507,7 @@ class AdSkipService : AccessibilityService() {
     private fun isVisibleOnScreen(node: AccessibilityNodeInfo, frame: Rect): Boolean {
         val r = Rect()
         node.getBoundsInScreen(r)
-        if (r.isEmpty) return false
+        if (!node.isVisibleToUser || r.isEmpty) return false
         return frame.contains(r.centerX(), r.centerY())
     }
 
@@ -586,408 +523,82 @@ class AdSkipService : AccessibilityService() {
     // ------------------------------------------------------------------ 广告决策
 
     internal fun handleInTarget(found: ScanResult, now: Long) {
+        val previous = lastScan
         lastScan = found
-
-        val hasCountdown = found.countdownSec >= 0 || found.countdownUnknown
-        val adContext = found.adChip || found.promoAd
-        val hasAd = hasCountdown || adContext || found.unlocked || found.lockedToast
-
-        // 空屏计时可容忍短暂重绘，只有当前仍为空屏且无其他广告信号时才允许触发。
-        val visualEnabled = Prefs.isVisualAdFallbackEnabled(this)
-        if (!visualEnabled || hasAd || mode != Mode.IDLE) emptyScreen.reset()
-        else if ((found.textNodeCount == 0 || found.mallPromoAd) && emptyScreen.observe(now)) {
-            val windowStart = now - EMPTY_FLIP_WINDOW_MS
-            while (emptyFlipTimes.isNotEmpty() && emptyFlipTimes.first() < windowStart) {
-                emptyFlipTimes.removeFirst()
-            }
-            if (emptyFlipTimes.size < EMPTY_FLIP_MAX &&
-                now - lastUserTouchAt >= USER_TOUCH_QUIET_MS
-            ) {
-                emptyFlipTimes.addLast(now)
-                emptyScreen.reset()
-                // 空屏一律上部起手：整屏无文字的多为直播/画面型广告，
-                // 下半屏常是商品面板或直播手势区，从下部起手会被拦截
-                lastSheetLikely = true
-                // 上滑 2 次仍翻不出去的空屏（无文字的直播/推广页，手势被画面
-                // 或商品墙吸收）：改按系统返回键，等效「返回」按钮且不依赖
-                // 可读文字。每个限流窗口最多一次，防止连续后退误退出剧情
-                if (emptyFlipTimes.size >= 3 && now - lastEmptyBackAt > EMPTY_FLIP_WINDOW_MS) {
-                    lastEmptyBackAt = now
-                    retryCount++
-                    cooldownUntil = now + AFTER_SWIPE_COOLDOWN_MS
-                    recordSkip()
-                    appendLog("空屏上滑 ${emptyFlipTimes.size - 1} 次仍未翻出，改按系统返回键退出推广页")
-                    performGlobalAction(GLOBAL_ACTION_BACK)
-                    publishAfterDecision(now)
-                    return
-                }
-                appendLog(
-                    "屏幕几乎读不到文字，疑似画面型广告（" +
-                            (if (found.mallPromoAd) "商城推广卡片" else "空屏") + "），尝试上滑"
-                )
-                attemptSkip(null, "画面型广告兜底", countdownVisible = false)
-                publishAfterDecision(now)
-                return
+        val step = planner.next(found, now, Prefs.isVisualAdFallbackEnabled(this),
+            Prefs.getFallbackWaitMs(this), Prefs.getExtraDelayMs(this))
+        if (found.visualKind != null && found.visualKind != previous?.visualKind) {
+            appendLog("识别到" + found.visualKind!!.label)
+        }
+        if (step.state == State.AD_COUNTDOWN && state.value != step.state) {
+            appendLog("等待广告倒计时，剩余 " + step.remaining + " 秒")
+        }
+        publishState(step.state, step.remaining)
+        scheduleScan(step.scanIn)
+        val action = step.action ?: return
+        val reason = step.reason + "，第 " + planner.attempts + " 次"
+        val accepted = when (action) {
+            SkipPlanner.Action.CLICK -> clickSkip(found, reason)
+            SkipPlanner.Action.SWIPE -> {
+                lastSheetLikely = found.sheet || found.promoAd || found.mallPromoAd ||
+                    found.visualKind == AdLayout.Kind.LIVE || found.visualKind == AdLayout.Kind.PLAYABLE ||
+                    found.visualKind == AdLayout.Kind.EMBEDDED
+                swipeUp(reason)
             }
         }
-
-        val adContextText = found.adChipText ?: found.promoAdText ?: "广告"
-
-        // 屏幕上既无倒计时也无「广告」角标：广告已结束（或本来就没有），复位
-        if (!hasAd) {
-            chipFirstSeenAt = 0L
-            if (mode != Mode.IDLE) {
-                if (now - lastAdSeenAt <= AD_BLINK_GRACE_MS) {
-                    // 特征刚消失不足 0.8 秒：多半是界面重绘导致的闪断，
-                    // 维持原计时宽限等待，避免重新确认 + 重新等待多花近 2 秒
-                    publishState(if (mode == Mode.COUNTING) State.AD_COUNTDOWN else State.AD_FALLBACK, -1)
-                    return
-                }
-                resetToIdle("广告已结束，恢复正常监测")
-            }
-            publishState(State.MONITORING, -1)
-            return
-        }
-        lastAdSeenAt = now
-        if (!adContext) chipFirstSeenAt = 0L
-        // 进入翻页流程后（FALLBACK）一律用「上部起手」：直播购物类整屏广告的
-        // 下半屏常是商品面板/直播手势区，从下部起手容易被拦截；倒计时结束
-        // 的翻页走 COUNTING 路径不受影响，保持原有的下部起手
-        lastSheetLikely = found.sheet || found.promoAd || mode == Mode.FALLBACK
-
-        // 红果提示「倒计时结束后即可滑动」= 仍在锁定期。
-        // 屏幕上还有倒计时文字时：说明倒计时正在走，忽略该提示、按倒计时正常等待；
-        // 没有倒计时文字时才把它当作「本波广告锁定」的证据：
-        // 一旦被红果明确拒绝过，本波广告就不再做任何盲翻（否则会反复触发红果提示），
-        // 只等正向信号——「上滑继续观看短剧」提示出现（可滑动）/「跳过」按钮可用/广告自然结束
-        if (found.lockedToast && !hasCountdown) {
-            if (mode == Mode.IDLE) {
-                mode = Mode.FALLBACK
-                if (fallbackSinceAt == 0L) fallbackSinceAt = now
-                appendLog("红果提示仍在锁定期（倒计时结束后才可滑动），停止盲翻，等待可滑动信号")
-            }
-            lockToastSeenAt = now
-            // 锁定期内不动作；唯一例外是同时出现了明确的可滑动信号（解锁提示），继续走后续判定
-            if (!found.unlocked) {
-                publishAfterDecision(now)
-                return
-            }
-        }
-
-        // 这波广告尝试太多次仍未翻过去：放弃，等广告自然结束，避免反复滑动干扰
-        if (retryCount >= MAX_ATTEMPTS) {
-            publishState(if (mode == Mode.COUNTING) State.AD_COUNTDOWN else State.AD_FALLBACK, -1)
-            return
-        }
-
-        // 「跳过」按钮：屏幕上没有倒计时文字时才点（COUNTING 统一走倒计时结束路径）
-        if (mode != Mode.COUNTING && found.skipNode != null && !hasCountdown) {
-            attemptSkip(found.skipNode, "发现「跳过」按钮", countdownVisible = false)
-            publishAfterDecision(now)
-            return
-        }
-
-        when (mode) {
-            Mode.IDLE -> {
-                if (hasCountdown) {
-                    enterCounting(now, found)
-                } else if (adContext) {
-                    // 无倒计时广告：右上角「广告」角标，或直播类购物广告（直播中/讲解中/已售N件）
-                    if (chipFirstSeenAt == 0L) chipFirstSeenAt = now
-                    if (found.unlocked) {
-                        // 广告特征 + 「上滑继续看短剧」提示同时在场：最快路径，
-                        // 下一轮扫描（约350ms）确认后立即上滑
-                        mode = Mode.FALLBACK
-                        if (fallbackSinceAt == 0L) fallbackSinceAt = now
-                        deadlineAt = now
-                        appendLog("检测到广告「$adContextText」+「${found.unlockText ?: "上滑继续观看"}」提示，准备立即上滑")
-                    } else if (now - chipFirstSeenAt >= CHIP_CONFIRM_MS) {
-                        mode = Mode.FALLBACK
-                        if (fallbackSinceAt == 0L) fallbackSinceAt = now
-                        // 从特征首次出现时刻起算等待：设置 1 秒 ≈ 广告出现 1 秒后翻页
-                        val waitMs = Prefs.getFallbackWaitMs(this)
-                        deadlineAt = chipFirstSeenAt + waitMs
-                        if (deadlineAt <= now) deadlineAt = now + 200L
-                        scheduleDeadlineKick(deadlineAt - now)
-                        appendLog(
-                            "检测到广告「$adContextText」（无倒计时），" +
-                                    "${waitMs / 1000}s 后尝试上滑"
-                        )
-                    }
-                } else if (found.unlocked) {
-                    // 通用兜底信号：底部「上滑继续看短剧」提示持续出现即判定为广告。
-                    // 部分广告的创意文字（直播中/点击进入游戏等）由广告SDK绘制、
-                    // 读不到文字节点，这行提示往往是唯一可靠的信号；
-                    // 闪断宽限：短暂读不到不清零，避免界面重绘打断连续计时
-                    if (unlockHint.observe(now)) {
-                        mode = Mode.FALLBACK
-                        if (fallbackSinceAt == 0L) fallbackSinceAt = now
-                        deadlineAt = now
-                        appendLog("「${found.unlockText ?: "上滑继续看短剧"}」提示持续出现，判定为广告，准备上滑")
-                    }
-                }
-                // 无任何广告特征时不动作：普通剧集页的滑动提示不是广告信号
-            }
-
-            Mode.COUNTING -> {
-                if (hasCountdown) {
-                    // 铁律：倒计时文字在屏幕上 = 只等待，绝不做任何动作
-                    lastCountdownSeenAt = now
-                    if (countingUnknownSec && found.countdownSec >= 0) {
-                        enterCounting(now, found)
-                    } else if (found.countdownSec >= 0) {
-                        val candidate = computeDeadline(now, found.countdownSec)
-                        if (now >= deadlineAt || candidate < deadlineAt) {
-                            // 到点但文字仍在 = 计时偏早，以屏幕上的最新秒数顺延
-                            deadlineAt = minOf(candidate, hardDeadlineAt)
-                            scheduleDeadlineKick(deadlineAt - now)
-                        }
-                    }
-                    if (now >= hardDeadlineAt) {
-                        // 文字疑似卡死不动：硬超时兜底（唯一允许文字仍在时动作的情况）
-                        attemptSkip(found.skipNode, "倒计时硬超时", countdownVisible = true)
-                    }
-                } else if (found.unlocked) {
-                    // 倒计时文字已消失 + 红果给出「上滑继续观看」提示：立即上滑
-                    attemptSkip(found.skipNode, "检测到「${found.unlockText ?: "上滑继续观看"}」提示", countdownVisible = false)
-                } else if (adContext || now - lastCountdownSeenAt <= AD_GONE_GRACE_MS) {
-                    // 倒计时文字已从屏幕消失 = 倒计时结束，按自身计时尽快上滑。
-                    // 秒数未知的拆分布局：以文字消失为准立即上滑（延后 0.8s 防闪断误判）
-                    val effectiveDeadline =
-                        if (countingUnknownSec) maxOf(now, lastCountdownSeenAt + 800L) else deadlineAt
-                    if (now >= effectiveDeadline) {
-                        if (lockToastSeenAt == 0L) {
-                            attemptSkip(found.skipNode, "倒计时结束", countdownVisible = false)
-                        }
-                        // 本波曾被红果拒绝过：不再盲翻，等「上滑继续观看」提示或广告结束
-                    } else {
-                        scheduleDeadlineKick(effectiveDeadline - now)
-                    }
-                } else {
-                    // 倒计时和角标都不在且已超过宽限期：多半是用户自己划走了
-                    resetToIdle("广告已消失，取消本次自动上滑")
-                }
-            }
-
-            Mode.FALLBACK -> {
-                if (hasCountdown) {
-                    // 兜底等待期间屏幕上出现了倒计时：切回倒计时模式，结束前不动作
-                    enterCounting(now, found)
-                } else if (now - fallbackSinceAt >
-                    (if (lockToastSeenAt != 0L) LOCKED_WAVE_LIMIT_MS else FALLBACK_TOTAL_LIMIT_MS)
-                ) {
-                    resetToIdle(
-                        if (lockToastSeenAt != 0L) "锁定期广告等待可滑动信号超时（25s），已暂停，等广告自然结束"
-                        else "本波广告自动跳过超时（45s），已暂停，等广告自然结束"
-                    )
-                } else if (found.unlocked) {
-                    // 无倒计时广告的解锁提示：立即上滑。已连滑 2 次仍没翻出去的
-                    // （品牌直播等推广页会吸收上滑手势），改点页面自带的「返回」退出。
-                    // 推广页整页卡住用户且无锁定期风险，走 2 秒快节奏档
-                    if (retryCount >= 2 && found.backBounds != null) {
-                        exitViaBack(found)
-                    } else {
-                        attemptSkip(found.skipNode, "检测到「${found.unlockText ?: "上滑继续观看"}」提示", countdownVisible = false, fastRetry = true)
-                    }
-                } else if (lockToastSeenAt == 0L && now >= deadlineAt) {
-                    // 本次扫描已确认无倒计时文字，才执行兜底上滑。
-                    // 若本波广告曾被红果明确拒绝（锁定期），一律不盲滑，避免反复顶撞提示
-                    if (retryCount >= 2 && found.backBounds != null) {
-                        exitViaBack(found)
-                    } else {
-                        attemptSkip(found.skipNode, "广告等待超时，尝试上滑", countdownVisible = false, fastRetry = true)
-                    }
-                }
-            }
-        }
-
-        publishAfterDecision(now)
-    }
-
-    /** 进入倒计时等待；倒计时期间的任何翻页动作都被 attemptSkip 的总闸拒绝 */
-    private fun enterCounting(now: Long, found: ScanResult) {
-        val first = mode != Mode.COUNTING
-        mode = Mode.COUNTING
-        countingUnknownSec = found.countdownUnknown && found.countdownSec < 0
-        // 秒数未知时用 30s 作为调度估值；实际翻页以「文案从屏幕消失」为准（见 COUNTING 分支）
-        val sec = if (countingUnknownSec) 30 else found.countdownSec
-        deadlineAt = computeDeadline(now, sec)
-        // 硬超时兜底：即使提示文字卡死不动，最多再多等 15 秒也强制执行
-        hardDeadlineAt = now + (sec + 15) * 1000L + Prefs.getExtraDelayMs(this)
-        lastCountdownSeenAt = now
-        unlockHint.reset()
-        scheduleDeadlineKick(deadlineAt - now)
-        if (first) {
-            if (countingUnknownSec) {
-                appendLog("识别到广告倒计时（拆分布局，剩余秒数未知），等提示文字消失后上滑")
-            } else {
-                appendLog("识别到广告，倒计时 ${found.countdownSec}s（触发文字：${found.countdownText ?: "?"}）")
-            }
-        }
-    }
-
-    private fun publishAfterDecision(now: Long) {
-        when (mode) {
-            Mode.COUNTING -> {
-                if (countingUnknownSec) {
-                    // 秒数未知：不显示具体倒计时数字，按"稍后自动上滑"提示
-                    publishState(State.AD_FALLBACK, -1)
-                } else {
-                    val remain = ((deadlineAt - now + 999L).coerceAtLeast(0) / 1000L).toInt()
-                    publishState(State.AD_COUNTDOWN, remain)
-                }
-            }
-            Mode.FALLBACK -> {
-                publishState(State.AD_FALLBACK, -1)
-            }
-            Mode.IDLE -> {
-                publishState(State.MONITORING, -1)
-            }
-        }
-    }
-
-    private fun computeDeadline(now: Long, sec: Int): Long =
-        now + sec * 1000L + Prefs.getExtraDelayMs(this) + DEADLINE_BUFFER_MS
-
-    // ------------------------------------------------------------------ 执行跳过
-
-    /**
-     * 执行一次跳过尝试：优先点「跳过」按钮，否则上滑。
-     * 成功与否下次扫描自见分晓：广告特征还在就由 FALLBACK 模式按 RETRY_GAP 重试。
-     */
-    private fun attemptSkip(
-        skipNode: AccessibilityNodeInfo?,
-        reason: String,
-        countdownVisible: Boolean,
-        fastRetry: Boolean = false
-    ) {
-        // 总闸（铁律）：本轮扫描屏幕上还有倒计时文字时，除倒计时自己的
-        // 结束/硬超时外一律拒绝。任何路径都无法在倒计时结束前翻页或点击
-        if (countdownVisible && !reason.startsWith("倒计时")) {
-            appendLog("倒计时文字仍在屏幕上，已拒绝动作（$reason）")
-            return
-        }
-        retryCount++
-        val cooldown = if (fastRetry) FAST_RETRY_COOLDOWN_MS else AFTER_SWIPE_COOLDOWN_MS
-        cooldownUntil = SystemClock.elapsedRealtime() + cooldown
-
-        var clicked = false
-        if (skipNode != null) {
-            clicked = try {
-                skipNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            } catch (e: Exception) {
-                false
-            }
-        }
-        if (clicked) {
-            appendLog("$reason：已点击「跳过」（第 $retryCount 次尝试）✓")
+        if (accepted) {
+            skipCount.value += 1
+            Prefs.setSkipCount(this, skipCount.value)
         } else {
-            swipeUp(reason)
+            planner.rejected(now)
+            appendLog("动作未被系统接受，将复查当前页面")
         }
-
-        if (retryCount >= MAX_ATTEMPTS) {
-            appendLog("连续 ${MAX_ATTEMPTS} 次仍未翻过广告，暂停尝试，等广告自然结束")
-        }
-
-        // 无论点还是滑，之后都进入 FALLBACK 节奏：广告特征若还在，隔 RETRY_GAP 再试
-        mode = Mode.FALLBACK
-        if (fallbackSinceAt == 0L) {
-            fallbackSinceAt = SystemClock.elapsedRealtime()
-        }
-        val gap = if (fastRetry) FAST_RETRY_GAP_MS else RETRY_GAP_MS
-        deadlineAt = SystemClock.elapsedRealtime() + gap
-        scheduleDeadlineKick(gap)
-        recordSkip()
     }
 
-    /**
-     * 上滑多次无效后的推广页出口：按「返回」文字节点的屏幕坐标模拟手指点按。
-     * 不走 ACTION_CLICK——#24 实测该按钮视图层级内无可点击节点，点击动作全部失败；
-     * 坐标点按等同真人手指按下，最可靠。
-     */
-    private fun exitViaBack(found: ScanResult) {
-        val r = found.backBounds ?: return
-        retryCount++
-        cooldownUntil = SystemClock.elapsedRealtime() + FAST_RETRY_COOLDOWN_MS
-        val path = Path().apply {
-            moveTo(r.exactCenterX(), r.exactCenterY())
-            lineTo(r.exactCenterX(), r.exactCenterY())
+    private fun clickSkip(found: ScanResult, reason: String): Boolean {
+        if (runCatching { found.skipNode?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true) {
+            appendLog("$reason，已点击跳过")
+            return true
         }
+        // A non-clickable SDK skip control can still receive a touch. Never tap the ad body.
+        val box = found.skipBounds ?: return false
+        val tap = Path().apply { moveTo(box.exactCenterX(), box.exactCenterY()) }
+        return sendGesture(tap, 55L, "$reason，点按按钮")
+    }
+
+    private fun swipeUp(reason: String): Boolean {
+        val frame = activeFrame ?: displayFrame()
+        if (frame.isEmpty) return false
+        // Start away from product drawers. On a retry change the lane as well as the height.
+        val alternate = planner.attempts > 1 && planner.attempts % 2 == 0
+        val upper = if (alternate) !lastSheetLikely else lastSheetLikely
+        val x = frame.left + frame.width() * if (alternate) .38f else .50f
+        val y = frame.top + frame.height() * if (upper) .58f else .71f
+        val end = frame.top + frame.height() * if (upper) .12f else .27f
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x, end)
+        }
+        return sendGesture(path, 190L, "$reason，上滑")
+    }
+
+    private fun sendGesture(path: Path, duration: Long, label: String): Boolean {
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 60L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
-        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+        return dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                appendLog("已点击「返回」退出推广页 ✓（第 $retryCount 次尝试）")
+                appendLog("$label，手势已完成")
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                appendLog("「返回」点按被系统取消（可能手指正触屏），稍后自动重试")
+                appendLog("$label，手势被系统取消")
+                if (instance === this@AdSkipService) {
+                    planner.rejected(SystemClock.elapsedRealtime())
+                    scheduleScan(400L)
+                }
             }
-        }, null)
-        if (!dispatched) appendLog("「返回」点按派发失败")
-        recordSkip()
-        deadlineAt = SystemClock.elapsedRealtime() + FAST_RETRY_GAP_MS
-        scheduleDeadlineKick(FAST_RETRY_GAP_MS)
-    }
-
-    private fun recordSkip() {
-        skipCount.value += 1
-        Prefs.setSkipCount(this, skipCount.value)
-    }
-
-    private fun swipeUp(reason: String) {
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels.toFloat()
-        val h = dm.heightPixels.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val portrait = h >= w
-        // 有底部商品面板（直播购物广告等）或已重试过的：改从画面上部起手，
-        // 避免手势被商品面板拦截；首次尝试保持下部起手（常规广告最稳）
-        val useUpper = lastSheetLikely || retryCount >= 2
-        val startY: Float
-        val endY: Float
-        val durationMs: Long
-        if (portrait) {
-            if (useUpper) {
-                startY = h * SWIPE_UPPER_START_PORTRAIT
-                endY = h * SWIPE_UPPER_END_PORTRAIT
-                durationMs = SWIPE_UPPER_DURATION_MS
-            } else {
-                startY = h * SWIPE_START_FRACTION_PORTRAIT
-                endY = h * SWIPE_END_FRACTION_PORTRAIT
-                durationMs = SWIPE_DURATION_MS
-            }
-        } else {
-            if (useUpper) {
-                startY = h * SWIPE_UPPER_START_LANDSCAPE
-                endY = h * SWIPE_UPPER_END_LANDSCAPE
-                durationMs = SWIPE_UPPER_DURATION_MS
-            } else {
-                startY = h * SWIPE_START_FRACTION_LANDSCAPE
-                endY = h * SWIPE_END_FRACTION_LANDSCAPE
-                durationMs = SWIPE_DURATION_MS
-            }
-        }
-
-        val path = Path().apply {
-            moveTo(w / 2f, startY)
-            lineTo(w / 2f, endY)
-        }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
-            .build()
-
-        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                appendLog("$reason：已自动上滑 ✓（第 $retryCount 次尝试·${if (useUpper) "上部起手" else "下部起手"}）")
-            }
-
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                appendLog("上滑手势被系统取消（可能手指正触屏），稍后自动重试")
-            }
-        }, null)
-        if (!dispatched) appendLog("上滑手势派发失败")
+        }, mainHandler)
     }
 
     // ------------------------------------------------------------------ 一键反馈
@@ -1182,7 +793,7 @@ class AdSkipService : AccessibilityService() {
         sb.appendLine("前台应用: ${lastForegroundPackage ?: "?"}")
         sb.appendLine("监测列表: ${Prefs.getTargetPackages(this).joinToString("、")}")
         sb.appendLine("画面兜底: ${if (Prefs.isVisualAdFallbackEnabled(this)) "开启" else "关闭"}")
-        sb.appendLine("当前模式: $mode ｜ 本波尝试次数: $retryCount ｜ 累计跳过: ${skipCount.value}")
+        sb.appendLine("当前模式: ${state.value} ｜ 本波尝试次数: ${planner.attempts} ｜ 累计跳过: ${skipCount.value}")
         // 用弹框前缓存的快照：提交时红果多半已转后台，lastScan 可能已被清空/覆盖
         val s = scanSnapshot
         if (s != null) {
@@ -1198,7 +809,7 @@ class AdSkipService : AccessibilityService() {
             )
             sb.appendLine(
                 "          商城卡片=${if (s.mallPromoAd) "有" else "无"}" +
-                        " ｜ 可见文字节点=${s.textNodeCount}"
+                        " ｜ 页面结构=${s.visualKind?.label ?: "无"} ｜ 剧集控件=${s.program} ｜ 可见文字节点=${s.textNodeCount}"
             )
         } else {
             sb.appendLine("识别快照: （尚未产生扫描数据）")
@@ -1214,9 +825,6 @@ class AdSkipService : AccessibilityService() {
     private fun dumpVisibleTexts(limit: Int): List<String> {
         val out = LinkedHashSet<String>()
         try {
-            val dm = resources.displayMetrics
-            val w = dm.widthPixels
-            val h = dm.heightPixels
             val roots = ArrayList<AccessibilityNodeInfo>()
             try {
                 for (win in windows) {
@@ -1230,15 +838,7 @@ class AdSkipService : AccessibilityService() {
                     ?.let { roots.add(it) }
             }
             for (r in roots) {
-                // 可视范围同样以窗口根节点边界为准（与广告扫描保持一致）
-                val frame = android.graphics.Rect()
-                try {
-                    r.getBoundsInScreen(frame)
-                } catch (_: Exception) {
-                }
-                if (frame.isEmpty || frame.width() <= 0 || frame.height() <= 0) {
-                    frame.set(0, 0, w, h)
-                }
+                val frame = windowFrame(r, displayFrame())
                 val queue = ArrayDeque<AccessibilityNodeInfo>()
                 queue.add(r)
                 var visited = 0
@@ -1259,23 +859,6 @@ class AdSkipService : AccessibilityService() {
         return out.toList()
     }
 
-    private fun resetToIdle(msg: String? = null) {
-        if (msg != null) appendLog(msg)
-        if (mode != Mode.IDLE) mainHandler.removeCallbacks(kicker)
-        mode = Mode.IDLE
-        deadlineAt = 0L
-        hardDeadlineAt = 0L
-        fallbackSinceAt = 0L
-        retryCount = 0
-        chipFirstSeenAt = 0L
-        unlockHint.reset()
-        emptyScreen.reset()
-        lastAdSeenAt = 0L
-        lastCountdownSeenAt = 0L
-        lockToastSeenAt = 0L
-        countingUnknownSec = false
-    }
-
     // ------------------------------------------------------------------ 文字特征
 
     private fun matchCountdown(s: String): Int {
@@ -1283,7 +866,7 @@ class AdSkipService : AccessibilityService() {
             val sec = it.groupValues[1].toIntOrNull() ?: -1
             if (sec in 0..600) return sec
         }
-        CHIP_COUNTDOWN_REGEX.find(s)?.let {
+        CHIP_COUNTDOWN_REGEX.matchEntire(s)?.let {
             val sec = it.groupValues[1].toIntOrNull() ?: -1
             if (sec in 0..90) return sec
         }
@@ -1297,37 +880,37 @@ class AdSkipService : AccessibilityService() {
      * 但会让「商城好物省心选」这类 contains/正则整体失配，导致广告漏检。
      */
     private fun normalizeText(s: String?): String? {
-        if (s == null) return null
-        var changed = false
+        if (s.isNullOrEmpty()) return null
+        if (s.all { (it.code in 0x4E00..0x9FFF && it != '後') || it.code in 33..126 }) return s
         val sb = StringBuilder(s.length)
         for (ch in s) {
             when {
-                ch in '０'..'９' -> { sb.append('0' + (ch - '０')); changed = true }
-                ch == 'ｓ' -> { sb.append('s'); changed = true }
-                ch == 'Ｓ' -> { sb.append('S'); changed = true }
-                ch == '後' -> { sb.append('后'); changed = true }
-                ch.code in 0x200B..0x200F || ch.code == 0x2060 || ch.code == 0xFEFF -> { changed = true }
+                ch in '０'..'９' -> { sb.append('0' + (ch - '０')) }
+                ch == 'ｓ' -> { sb.append('s') }
+                ch == 'Ｓ' -> { sb.append('S') }
+                ch == '後' -> { sb.append('后') }
+                ch.code in 0x200B..0x200F || ch.code == 0x2060 || ch.code == 0xFEFF -> Unit
                 ch == '\u00A0' || ch == '\u3000' || ch.code == 0x202F || ch.code == 0x205F ||
-                        ch.code in 0x2000..0x200A -> { sb.append(' '); changed = true }
-                else -> sb.append(ch)
+                        ch.code in 0x2000..0x200A -> Unit
+                else -> if (!ch.isWhitespace()) sb.append(ch)
             }
         }
-        return if (changed) sb.toString() else s
+        return sb.toString().ifEmpty { null }
     }
 
     private fun isAdLabel(s: String?): Boolean {
         if (s == null) return false
-        return s == AD_LABEL || (s.startsWith(AD_LABEL) && s.length <= AD_LABEL.length + 6)
+        return s == AD_LABEL || CHIP_COUNTDOWN_REGEX.matches(s) || s == "广告·反馈"
     }
 
-    private fun isSkipText(s: String?): Boolean {
-        if (s == null || !s.contains("跳过") || s.length > 12) return false
-        // 「跳过 5」这类带倒数数字的按钮尚未可用：不点，等数字归零变成纯「跳过」再点
-        return !SKIP_WITH_COUNTDOWN_REGEX.containsMatchIn(s)
-    }
+    private fun isSkipText(s: String?): Boolean =
+        s != null && s.length <= 12 && SKIP_BUTTON.matches(s)
+
+    private fun isWaitingToSkip(s: String?): Boolean =
+        s != null && (s.contains("后") || s.contains("倒计时") || s.contains("片头") || s.contains("片尾"))
 
     private fun isUnlockHint(s: String?): Boolean {
-        if (s == null || s.length > 20) return false
+        if (s == null || s.length > 26) return false
         return UNLOCK_HINT_REGEX.containsMatchIn(s)
     }
 
@@ -1336,11 +919,17 @@ class AdSkipService : AccessibilityService() {
         return LIVE_AD_REGEX.containsMatchIn(s) || GAME_AD_REGEX.containsMatchIn(s)
     }
 
-    private fun AccessibilityNodeInfo.findClickableSelfOrParent(): AccessibilityNodeInfo? {
+    private fun AccessibilityNodeInfo.findClickableSelfOrParent(frame: Rect): AccessibilityNodeInfo? {
         var n: AccessibilityNodeInfo? = this
         var depth = 0
         while (n != null && depth < 5) {
-            if (n.isClickable) return n
+            if (!n.isEnabled || !n.isVisibleToUser) return null
+            if (n.isClickable) {
+                val bounds = Rect()
+                n.getBoundsInScreen(bounds)
+                return n.takeIf { !bounds.isEmpty && bounds.width() <= frame.width() * .50f &&
+                    bounds.height() <= frame.height() * .20f }
+            }
             n = n.parent
             depth++
         }

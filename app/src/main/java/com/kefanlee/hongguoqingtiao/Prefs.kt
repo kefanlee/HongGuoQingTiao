@@ -40,12 +40,12 @@ object Prefs {
     fun setAutoSwipeEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(KEY_AUTO, v).apply()
 
-    fun getExtraDelayMs(ctx: Context) = sp(ctx).getInt(KEY_DELAY, 250)
+    fun getExtraDelayMs(ctx: Context) = sp(ctx).getInt(KEY_DELAY, 50)
 
     fun setExtraDelayMs(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_DELAY, v).apply()
 
     /** 无倒计时广告的兜底等待时长（毫秒），到点后开始尝试上滑 */
-    fun getFallbackWaitMs(ctx: Context) = sp(ctx).getInt(KEY_FALLBACK, 3000)
+    fun getFallbackWaitMs(ctx: Context) = sp(ctx).getInt(KEY_FALLBACK, 500)
 
     fun setFallbackWaitMs(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_FALLBACK, v).apply()
 

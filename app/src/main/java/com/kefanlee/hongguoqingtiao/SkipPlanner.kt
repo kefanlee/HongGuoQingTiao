@@ -1,0 +1,144 @@
+package com.kefanlee.hongguoqingtiao
+
+import com.kefanlee.hongguoqingtiao.AdSkipService.ScanResult
+import com.kefanlee.hongguoqingtiao.AdSkipService.State
+
+/** All times use elapsedRealtime. A wakeup requests a fresh scan, never a delayed gesture. */
+internal class SkipPlanner {
+    enum class Action { CLICK, SWIPE }
+    data class Decision(
+        val state: State,
+        val remaining: Int = -1,
+        val action: Action? = null,
+        val reason: String = "",
+        val scanIn: Long = 350L
+    )
+
+    private enum class Signal { BUTTON, UNLOCK, LIVE, PLAYABLE, WIDE, EMBEDDED, PROMO, CHIP, MALL }
+    private var candidate: Signal? = null
+    private var due = 0L
+    private var lastSeen = 0L
+    private var countdown = false
+    private var lockUntil = 0L
+    private var estimatedEnd = 0L
+    private var quietUntil = 0L
+    private var retryAt = 0L
+    var attempts = 0
+        private set
+
+    fun reset() {
+        candidate = null
+        countdown = false
+        lastSeen = 0
+        lockUntil = 0
+        estimatedEnd = 0
+        retryAt = 0
+        attempts = 0
+    }
+
+    fun touch(now: Long) {
+        quietUntil = now + 550L
+    }
+
+    fun rejected(now: Long) {
+        retryAt = now + 400L
+    }
+
+    fun next(f: ScanResult, now: Long, visual: Boolean, waitMs: Int, delayMs: Int): Decision {
+        val layout = if (visual) f.visualKind else null
+        val button = f.skipNode != null || f.skipBounds != null
+        // The corner counter can show total ad length even when a separate prompt allows swiping.
+        val timed = f.countdownSec > 0 && !(f.chipTimer && (f.unlocked || button))
+        if (timed || (f.countdownUnknown && (f.countdownSec < 0 || f.chipTimer)) || f.lockedToast ||
+            (f.visualKind == AdLayout.Kind.WIDE_WAIT && !button && !f.unlocked)) {
+            candidate = null
+            lastSeen = now
+            if (timed) {
+                val end = now + f.countdownSec * 1000L
+                if (!countdown || estimatedEnd <= now || end < estimatedEnd) estimatedEnd = end
+            }
+            countdown = true
+            if (f.lockedToast) lockUntil = now + 2000L
+            return if (timed) Decision(State.AD_COUNTDOWN, f.countdownSec, scanIn = 180L)
+            else Decision(State.AD_FALLBACK, scanIn = 180L)
+        }
+
+        val signal = when {
+            button -> Signal.BUTTON
+            f.program -> null
+            f.unlocked || f.countdownSec == 0 -> Signal.UNLOCK
+            layout == AdLayout.Kind.WIDE -> Signal.WIDE
+            layout == AdLayout.Kind.LIVE -> Signal.LIVE
+            layout == AdLayout.Kind.PLAYABLE -> Signal.PLAYABLE
+            layout == AdLayout.Kind.EMBEDDED -> Signal.EMBEDDED
+            f.promoAd -> Signal.PROMO
+            f.adChip -> Signal.CHIP
+            visual && f.mallPromoAd -> Signal.MALL
+            else -> null
+        }
+        if (signal == null) {
+            // A rebuilt tree can be blank briefly. Never act while the signal is missing.
+            candidate = null
+            if (f.program || now - lastSeen > 350L) {
+                val keepQuiet = retryAt
+                reset()
+                quietUntil = maxOf(quietUntil, keepQuiet)
+            }
+            return Decision(State.MONITORING)
+        }
+
+        val released = countdown
+        countdown = false
+        if (candidate != signal) {
+            val confirmation = when {
+                signal == Signal.BUTTON -> 0L
+                // A missing frame during a countdown is insufficient evidence of release.
+                released && signal != Signal.UNLOCK && signal != Signal.WIDE ->
+                    maxOf(delayMs.toLong(), 220L, estimatedEnd - now + delayMs)
+                released -> delayMs.toLong()
+                signal == Signal.UNLOCK && f.adChip -> 0L
+                signal == Signal.UNLOCK -> 180L
+                signal == Signal.EMBEDDED -> maxOf(waitMs.toLong(), 1500L)
+                else -> waitMs.toLong()
+            }
+            due = now + confirmation
+            candidate = signal
+        }
+        lastSeen = now
+        val readyAt = maxOf(due, retryAt, quietUntil,
+            if (signal == Signal.BUTTON || signal == Signal.UNLOCK) 0L else lockUntil)
+        // A textless ad may keep its arrow visible during an unreported lock.
+        // Space out the last two checks, and only retry on a fresh matching layout.
+        val strongLayout = signal == Signal.LIVE || signal == Signal.PLAYABLE || signal == Signal.WIDE
+        val limit = when {
+            signal == Signal.EMBEDDED -> 2
+            strongLayout -> 6
+            signal == Signal.BUTTON -> 3
+            signal == Signal.UNLOCK -> 7
+            else -> 4
+        }
+        if (attempts >= limit) return Decision(State.AD_FALLBACK)
+        if (now < readyAt) {
+            val state = if (signal == Signal.UNLOCK && attempts == 0) State.MONITORING else State.AD_FALLBACK
+            return Decision(state, scanIn = minOf(readyAt - now, 250L))
+        }
+
+        val reason = when (signal) {
+            Signal.BUTTON -> "可用跳过按钮"
+            Signal.UNLOCK -> "已允许上滑"
+            Signal.CHIP -> "广告角标"
+            Signal.PROMO -> "直播或游戏推广"
+            Signal.MALL -> "商城推广"
+            else -> requireNotNull(layout).label
+        }
+        attempts++
+        val action = if (signal == Signal.BUTTON) Action.CLICK else Action.SWIPE
+        retryAt = now + when {
+            attempts == 1 -> 1100L
+            strongLayout && attempts == 4 -> 3000L
+            strongLayout && attempts == 5 -> 5000L
+            else -> 1600L
+        }
+        return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = 250L)
+    }
+}

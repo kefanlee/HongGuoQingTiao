@@ -113,8 +113,8 @@ class MainActivityTest {
         render(activity, "rules")
         assertTrue(activity.findViewById<View>(R.id.pageRules).isVisible)
         assertFalse(activity.findViewById<View>(R.id.pageHome).isVisible)
-        assertEquals(5, activity.findViewById<SeekBar>(R.id.delayBar).progress)
-        assertEquals(2, activity.findViewById<SeekBar>(R.id.fallbackBar).progress)
+        assertEquals(1, activity.findViewById<SeekBar>(R.id.delayBar).progress)
+        assertEquals(0, activity.findViewById<SeekBar>(R.id.fallbackBar).progress)
         activity.findViewById<MaterialSwitch>(R.id.switchVisualFallback).performClick()
         assertFalse(Prefs.isVisualAdFallbackEnabled(activity))
         nav.selectedItemId = R.id.navTools

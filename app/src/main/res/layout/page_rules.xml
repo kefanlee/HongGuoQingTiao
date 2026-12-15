@@ -32,7 +32,7 @@
             <SeekBar android:id="@+id/fallbackBar"
                 android:layout_width="match_parent" android:layout_height="48dp"
                 android:contentDescription="@string/fallback_title"
-                android:saveEnabled="false" android:max="27" />
+                android:saveEnabled="false" android:max="55" />
             <View style="@style/Divider" android:layout_marginTop="2dp" android:layout_marginBottom="4dp" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchVisualFallback" style="@style/Toggle"
