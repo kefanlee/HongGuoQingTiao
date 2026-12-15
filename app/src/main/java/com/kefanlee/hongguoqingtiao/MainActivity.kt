@@ -38,6 +38,11 @@ class MainActivity : AppCompatActivity() {
 
     // 重装/升级后「无障碍已开启但服务未生效」的自动重绑：每次打开界面最多尝试一次
     private var accessibilityFixTried = false
+    private var disclaimerDialog: androidx.appcompat.app.AlertDialog? = null
+    private var heroFloat: MotionEffects.FloatController? = null
+    private var countAnimator: android.animation.ValueAnimator? = null
+    private var displayedCount = -1
+    private var lastPillActive: Boolean? = null
     internal lateinit var updates: UpdateChecker
         private set
 
@@ -106,7 +111,9 @@ class MainActivity : AppCompatActivity() {
 
         setupNavigation(savedInstanceState)
         updates = UpdateChecker(this).also { it.bind() }
-        if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true) {
+        if (Prefs.isDisclaimerAccepted(this) &&
+            intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true
+        ) {
             intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
             updates.checkNow()
         }
@@ -121,7 +128,24 @@ class MainActivity : AppCompatActivity() {
         val btnResetTargets = findViewById<Button>(R.id.btnResetTargets)
         val switchAuto = findViewById<MaterialSwitch>(R.id.switchAuto)
         val switchFeedback = findViewById<MaterialSwitch>(R.id.switchFeedback)
+        val switchFastSkip = findViewById<MaterialSwitch>(R.id.switchFastSkip)
         val switchVisualFallback = findViewById<MaterialSwitch>(R.id.switchVisualFallback)
+        heroFloat = MotionEffects.FloatController(findViewById(R.id.heroFruit))
+        MotionEffects.attachPressBounce(
+            primary, shortcut, btnTestSwipe,
+            findViewById(R.id.rowAuto), findViewById(R.id.rowBlock),
+            findViewById(R.id.btnQuickReport), findViewById(R.id.btnCheckUpdate),
+            findViewById(R.id.btnReleases)
+        )
+        if (savedInstanceState == null) {
+            MotionEffects.animateStaggerEntrance(
+                listOf(
+                    findViewById(R.id.heroCard),
+                    findViewById(R.id.shortcutRow),
+                    findViewById(R.id.quickControlsPanel)
+                )
+            )
+        }
         val btnCaptureAuth = findViewById<Button>(R.id.btnCaptureAuth)
         btnCaptureAuth.setOnClickListener {
             if (ScreenCapture.isReady) {
@@ -165,6 +189,10 @@ class MainActivity : AppCompatActivity() {
             })
             statusPill.setBackgroundResource(if (active) R.drawable.bg_pill_on else R.drawable.bg_pill_off)
             statusPill.setTextColor(getColor(if (active) R.color.mint else R.color.amber))
+            if (lastPillActive != null && lastPillActive != active) {
+                MotionEffects.pulseView(statusPill)
+            }
+            lastPillActive = active
             btnTestSwipe.isEnabled = up
             primary.setText(when {
                 !up -> R.string.btn_accessibility_off
@@ -195,8 +223,12 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
+        findViewById<Button>(R.id.btnDisclaimer).setOnClickListener {
+            showDisclaimerDialog(mandatory = false)
+        }
         switchAuto.isChecked = Prefs.isAutoSwipeEnabled(this)
-        switchAuto.setOnCheckedChangeListener { _, checked ->
+        switchAuto.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
             Prefs.setAutoSwipeEnabled(this, checked)
             renderService()
         }
@@ -216,8 +248,15 @@ class MainActivity : AppCompatActivity() {
             Prefs.setFeedbackButtonEnabled(this, checked)
         }
 
+        switchFastSkip.isChecked = Prefs.isFastSkipEnabled(this)
+        switchFastSkip.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
+            Prefs.setFastSkipEnabled(this, checked)
+        }
+
         switchVisualFallback.isChecked = Prefs.isVisualAdFallbackEnabled(this)
-        switchVisualFallback.setOnCheckedChangeListener { _, checked ->
+        switchVisualFallback.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
             Prefs.setVisualAdFallbackEnabled(this, checked)
         }
 
@@ -285,12 +324,16 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     AdSkipService.skipCount.collect {
                         val savedCount = if (AdSkipService.running.value) it else Prefs.getSkipCount(this@MainActivity)
-                        countText.text = getString(R.string.count_text, savedCount)
                         countText.textSize = when (savedCount.toString().length) {
                             in 1..3 -> 54f
                             in 4..5 -> 34f
                             else -> 23f
                         }
+                        countAnimator?.cancel()
+                        countAnimator = MotionEffects.animateCount(countText, displayedCount, savedCount) { v ->
+                            getString(R.string.count_text, v)
+                        }
+                        displayedCount = savedCount
                     }
                 }
                 launch {
@@ -334,18 +377,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, backToHome)
-        fun select(id: Int) {
-            findViewById<TextView>(R.id.pageTitle).setText(titles.getValue(id))
-            pages.forEach { (key, page) -> page.isVisible = key == id }
+        var currentPageId = -1
+        fun select(id: Int, animate: Boolean) {
+            if (animate && currentPageId != id) {
+                MotionEffects.animateTitleSwap(findViewById(R.id.pageTitle), titles.getValue(id))
+            } else {
+                findViewById<TextView>(R.id.pageTitle).setText(titles.getValue(id))
+            }
+            pages.forEach { (key, page) ->
+                val show = key == id
+                page.isVisible = show
+                if (show && animate && currentPageId != id) {
+                    MotionEffects.animatePageEnter(page)
+                }
+            }
+            currentPageId = id
             backToHome.isEnabled = id != R.id.navHome
         }
         navigation.setOnItemSelectedListener {
-            select(it.itemId)
+            select(it.itemId, animate = true)
             true
         }
         navigation.setOnItemReselectedListener { pages.getValue(it.itemId).smoothScrollTo(0, 0) }
         val start = saved?.getInt("selectedPage", R.id.navHome) ?: R.id.navHome
-        if (navigation.selectedItemId == start) select(start) else navigation.selectedItemId = start
+        if (navigation.selectedItemId == start) select(start, animate = false) else navigation.selectedItemId = start
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -374,20 +429,23 @@ class MainActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
             })
         }
-        bind(R.id.delayBar, R.id.delayLabel, Prefs.getExtraDelayMs(this) / 50,
+        bind(R.id.delayBar, R.id.delayLabel, (Prefs.getExtraDelayMs(this) / 50).coerceIn(0, 20),
             { getString(R.string.delay_value, it * 50) }, { Prefs.setExtraDelayMs(this, it * 50) })
-        bind(R.id.fallbackBar, R.id.fallbackLabel, Prefs.getFallbackWaitMs(this) / 500 - 1,
+        val fallbackInitial = ((Prefs.getFallbackWaitMs(this) - 200) / 100).coerceIn(0, 48)
+        bind(R.id.fallbackBar, R.id.fallbackLabel, fallbackInitial,
             {
-                val ms = (it + 1) * 500
+                val ms = (it + 2) * 100
                 if (ms % 1000 == 0) getString(R.string.fallback_value, ms / 1000)
-                else getString(R.string.half_seconds, ms / 1000)
-            }, { Prefs.setFallbackWaitMs(this, (it + 1) * 500) })
+                else getString(R.string.tenths_seconds, ms / 1000, (ms % 1000) / 100)
+            }, { Prefs.setFallbackWaitMs(this, (it + 2) * 100) })
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false)) {
+        if (Prefs.isDisclaimerAccepted(this) &&
+            intent.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false)
+        ) {
             intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
             updates.checkNow()
         }
@@ -395,6 +453,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        heroFloat?.start()
+        if (!Prefs.isDisclaimerAccepted(this)) {
+            showDisclaimerDialog(mandatory = true)
+            return
+        }
         updates.checkOnOpen()
         refreshTargetsText(findViewById(R.id.targetsText))
         refreshCaptureButton(findViewById(R.id.btnCaptureAuth))
@@ -410,6 +473,42 @@ class MainActivity : AppCompatActivity() {
         ) {
             AdBlockVpnService.start(this)
         }
+    }
+
+    override fun onPause() {
+        heroFloat?.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        countAnimator?.cancel()
+        heroFloat?.stop()
+        disclaimerDialog?.dismiss()
+        super.onDestroy()
+    }
+
+    private fun showDisclaimerDialog(mandatory: Boolean) {
+        if (disclaimerDialog?.isShowing == true) return
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.disclaimer_title)
+            .setMessage(R.string.disclaimer_message)
+            .setCancelable(!mandatory)
+        if (mandatory) {
+            builder
+                .setPositiveButton(R.string.disclaimer_agree) { _, _ ->
+                    Prefs.setDisclaimerAccepted(this, true)
+                    disclaimerDialog = null
+                    updates.checkOnOpen()
+                    checkAccessibilityAlive()
+                }
+                .setNegativeButton(R.string.disclaimer_disagree) { _, _ ->
+                    disclaimerDialog = null
+                    finishAffinity()
+                }
+        } else {
+            builder.setPositiveButton(android.R.string.ok, null)
+        }
+        disclaimerDialog = builder.show()
     }
 
     /**

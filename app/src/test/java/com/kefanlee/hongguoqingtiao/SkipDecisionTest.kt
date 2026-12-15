@@ -63,4 +63,21 @@ class SkipDecisionTest {
         assertEquals(State.AD_COUNTDOWN, AdSkipService.state.value)
         assertEquals(0, AdSkipService.skipCount.value)
     }
+
+    @Test fun fastSkipUsesTighterPollingAndRetryIntervals() {
+        val fastPlanner = SkipPlanner()
+        val normalPlanner = SkipPlanner()
+        val countdown = ScanResult().apply { countdownSec = 1 }
+        assertTrue(
+            fastPlanner.next(countdown, 1000L, true, 300, 0, fast = true).scanIn <
+                normalPlanner.next(countdown, 1000L, true, 300, 0, fast = false).scanIn
+        )
+
+        val chip = ScanResult().apply { adChip = true }
+        assertEquals(null, fastPlanner.next(chip, 2000L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, fastPlanner.next(chip, 2300L, true, 300, 0, fast = true).action)
+        // Fast retry should trigger before the 1100ms normal retry window.
+        assertEquals(null, fastPlanner.next(chip, 2900L, true, 300, 0, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, fastPlanner.next(chip, 2960L, true, 300, 0, fast = true).action)
+    }
 }

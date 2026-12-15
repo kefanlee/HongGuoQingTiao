@@ -37,14 +37,21 @@ internal class SkipPlanner {
     }
 
     fun touch(now: Long) {
-        quietUntil = now + 550L
+        quietUntil = now + 450L
     }
 
-    fun rejected(now: Long) {
-        retryAt = now + 400L
+    fun rejected(now: Long, fast: Boolean = false) {
+        retryAt = now + if (fast) 240L else 400L
     }
 
-    fun next(f: ScanResult, now: Long, visual: Boolean, waitMs: Int, delayMs: Int): Decision {
+    fun next(
+        f: ScanResult,
+        now: Long,
+        visual: Boolean,
+        waitMs: Int,
+        delayMs: Int,
+        fast: Boolean = false
+    ): Decision {
         val layout = if (visual) f.visualKind else null
         val button = f.skipNode != null || f.skipBounds != null
         // The corner counter can show total ad length even when a separate prompt allows swiping.
@@ -58,9 +65,14 @@ internal class SkipPlanner {
                 if (!countdown || estimatedEnd <= now || end < estimatedEnd) estimatedEnd = end
             }
             countdown = true
-            if (f.lockedToast) lockUntil = now + 2000L
-            return if (timed) Decision(State.AD_COUNTDOWN, f.countdownSec, scanIn = 180L)
-            else Decision(State.AD_FALLBACK, scanIn = 180L)
+            if (f.lockedToast) lockUntil = now + if (fast) 1400L else 2000L
+            val nextScan = when {
+                !fast -> 180L
+                timed && f.countdownSec <= 1 -> 70L
+                else -> 125L
+            }
+            return if (timed) Decision(State.AD_COUNTDOWN, f.countdownSec, scanIn = nextScan)
+            else Decision(State.AD_FALLBACK, scanIn = nextScan)
         }
 
         val signal = when {
@@ -94,11 +106,11 @@ internal class SkipPlanner {
                 signal == Signal.BUTTON -> 0L
                 // A missing frame during a countdown is insufficient evidence of release.
                 released && signal != Signal.UNLOCK && signal != Signal.WIDE ->
-                    maxOf(delayMs.toLong(), 220L, estimatedEnd - now + delayMs)
+                    maxOf(delayMs.toLong(), if (fast) 120L else 220L, estimatedEnd - now + delayMs)
                 released -> delayMs.toLong()
                 signal == Signal.UNLOCK && f.adChip -> 0L
                 signal == Signal.UNLOCK -> 180L
-                signal == Signal.EMBEDDED -> maxOf(waitMs.toLong(), 1500L)
+                signal == Signal.EMBEDDED -> maxOf(waitMs.toLong(), if (fast) 900L else 1500L)
                 else -> waitMs.toLong()
             }
             due = now + confirmation
@@ -120,7 +132,7 @@ internal class SkipPlanner {
         if (attempts >= limit) return Decision(State.AD_FALLBACK)
         if (now < readyAt) {
             val state = if (signal == Signal.UNLOCK && attempts == 0) State.MONITORING else State.AD_FALLBACK
-            return Decision(state, scanIn = minOf(readyAt - now, 250L))
+            return Decision(state, scanIn = minOf(readyAt - now, if (fast) 120L else 250L))
         }
 
         val reason = when (signal) {
@@ -134,11 +146,11 @@ internal class SkipPlanner {
         attempts++
         val action = if (signal == Signal.BUTTON) Action.CLICK else Action.SWIPE
         retryAt = now + when {
-            attempts == 1 -> 1100L
-            strongLayout && attempts == 4 -> 3000L
-            strongLayout && attempts == 5 -> 5000L
-            else -> 1600L
+            attempts == 1 -> if (fast) 650L else 1100L
+            strongLayout && attempts == 4 -> if (fast) 2000L else 3000L
+            strongLayout && attempts == 5 -> if (fast) 3500L else 5000L
+            else -> if (fast) 1000L else 1600L
         }
-        return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = 250L)
+        return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = if (fast) 150L else 250L)
     }
 }

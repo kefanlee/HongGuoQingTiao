@@ -32,8 +32,13 @@
             <SeekBar android:id="@+id/fallbackBar"
                 android:layout_width="match_parent" android:layout_height="48dp"
                 android:contentDescription="@string/fallback_title"
-                android:saveEnabled="false" android:max="55" />
+                android:saveEnabled="false" android:max="48" />
             <View style="@style/Divider" android:layout_marginTop="2dp" android:layout_marginBottom="4dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchFastSkip" style="@style/Toggle"
+                android:text="@string/switch_fast_skip" />
+            <TextView style="@style/Detail" android:text="@string/fast_skip_detail" />
+            <View style="@style/Divider" android:layout_marginTop="10dp" android:layout_marginBottom="4dp" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchVisualFallback" style="@style/Toggle"
                 android:text="@string/switch_visual_fallback" />

@@ -102,7 +102,9 @@ class AdSkipService : AccessibilityService() {
         private const val AD_LABEL = "广告"
 
         private const val POLL_INTERVAL_MS = 350L
+        private const val FAST_POLL_INTERVAL_MS = 220L
         private const val MIN_SCAN_GAP_MS = 100L
+        private const val FAST_MIN_SCAN_GAP_MS = 55L
         private const val WINDOW_NODE_LIMIT = 900
 
         // ---- 供 UI 订阅的状态 ----
@@ -201,12 +203,14 @@ class AdSkipService : AccessibilityService() {
         } catch (e: Exception) {
             appendLog("扫描出错: ${e.message}")
         }
-        scheduleScan(POLL_INTERVAL_MS)
+        val poll = if (Prefs.isFastSkipEnabled(this)) FAST_POLL_INTERVAL_MS else POLL_INTERVAL_MS
+        scheduleScan(poll)
     }
 
     private fun scheduleScan(delayMs: Long) {
         val now = SystemClock.elapsedRealtime()
-        val at = maxOf(now + delayMs, lastScanAt + MIN_SCAN_GAP_MS)
+        val minGap = if (Prefs.isFastSkipEnabled(this)) FAST_MIN_SCAN_GAP_MS else MIN_SCAN_GAP_MS
+        val at = maxOf(now + delayMs, lastScanAt + minGap)
         if (at >= scheduledAt) return
         mainHandler.removeCallbacks(ticker)
         scheduledAt = at
@@ -254,7 +258,9 @@ class AdSkipService : AccessibilityService() {
                 planner.touch(SystemClock.elapsedRealtime())
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> scheduleScan(0L)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED ->
-                if (event.packageName?.toString() in Prefs.DEFAULT_TARGETS) scheduleScan(35L)
+                if (event.packageName?.toString() in Prefs.DEFAULT_TARGETS) {
+                    scheduleScan(if (Prefs.isFastSkipEnabled(this)) 20L else 35L)
+                }
             else -> Unit
         }
     }
@@ -285,8 +291,8 @@ class AdSkipService : AccessibilityService() {
             offlineLogged = offline
             appendLog(if (offline) "网络已断开，自动跳过暂停" else "网络已恢复，继续监测")
         }
-        if (offline || !inTarget || !Prefs.isAutoSwipeEnabled(this)) {
-            // 切换应用或暂停时立即丢弃之前累计的确认时间。
+        if (offline || !inTarget || !Prefs.isDisclaimerAccepted(this) || !Prefs.isAutoSwipeEnabled(this)) {
+            // 切换应用、未同意免责声明或暂停时立即丢弃之前累计的确认时间。
             planner.reset()
             activeFrame = null
             publishState(State.IDLE, -1)
@@ -563,8 +569,9 @@ class AdSkipService : AccessibilityService() {
     internal fun handleInTarget(found: ScanResult, now: Long) {
         val previous = lastScan
         lastScan = found
+        val fast = Prefs.isFastSkipEnabled(this)
         val step = planner.next(found, now, Prefs.isVisualAdFallbackEnabled(this),
-            Prefs.getFallbackWaitMs(this), Prefs.getExtraDelayMs(this))
+            Prefs.getFallbackWaitMs(this), Prefs.getExtraDelayMs(this), fast)
         if (found.visualKind != null && found.visualKind != previous?.visualKind) {
             appendLog("识别到" + found.visualKind!!.label)
         }
@@ -588,7 +595,7 @@ class AdSkipService : AccessibilityService() {
             skipCount.value += 1
             Prefs.setSkipCount(this, skipCount.value)
         } else {
-            planner.rejected(now)
+            planner.rejected(now, fast)
             appendLog("动作未被系统接受，将复查当前页面")
         }
     }
@@ -601,7 +608,8 @@ class AdSkipService : AccessibilityService() {
         // A non-clickable SDK skip control can still receive a touch. Never tap the ad body.
         val box = found.skipBounds ?: return false
         val tap = Path().apply { moveTo(box.exactCenterX(), box.exactCenterY()) }
-        return sendGesture(tap, 55L, "$reason，点按按钮")
+        val duration = if (Prefs.isFastSkipEnabled(this)) 35L else 55L
+        return sendGesture(tap, duration, "$reason，点按按钮")
     }
 
     private fun swipeUp(reason: String): Boolean {
@@ -617,7 +625,8 @@ class AdSkipService : AccessibilityService() {
             moveTo(x, y)
             lineTo(x, end)
         }
-        return sendGesture(path, 190L, "$reason，上滑")
+        val duration = if (Prefs.isFastSkipEnabled(this)) 125L else 190L
+        return sendGesture(path, duration, "$reason，上滑")
     }
 
     private fun sendGesture(path: Path, duration: Long, label: String): Boolean {

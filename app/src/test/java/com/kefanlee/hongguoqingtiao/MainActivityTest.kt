@@ -28,11 +28,39 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MainActivityTest {
     @Before fun disconnectedService() {
-        UpdateReminders(org.robolectric.RuntimeEnvironment.getApplication()).checked(System.currentTimeMillis())
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Prefs.setDisclaimerAccepted(app, true)
+        UpdateReminders(app).checked(System.currentTimeMillis())
         AdSkipService.running.value = false
         AdSkipService.state.value = AdSkipService.State.IDLE
         AdSkipService.skipCount.value = 0
         AdSkipService.countdownRemain.value = -1
+    }
+
+    @Test fun firstLaunchRequiresDisclaimerAgreement() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Prefs.setDisclaimerAccepted(app, false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        assertFalse(shadowOf(dialog).isCancelable)
+        assertTrue(dialog.findViewById<TextView>(android.R.id.message)!!.text.contains("仅供个人学习"))
+
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(Prefs.isDisclaimerAccepted(app))
+        assertTrue(activity.isFinishing)
+        controller.pause().stop().destroy()
+
+        val second = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val agreeDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        assertTrue(agreeDialog.isShowing)
+        agreeDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(Prefs.isDisclaimerAccepted(app))
+        assertFalse(agreeDialog.isShowing)
+        second.pause().stop().destroy()
     }
 
     private fun render(activity: MainActivity, name: String) {
@@ -144,8 +172,11 @@ class MainActivityTest {
         render(activity, "rules")
         assertTrue(activity.findViewById<View>(R.id.pageRules).isVisible)
         assertFalse(activity.findViewById<View>(R.id.pageHome).isVisible)
-        assertEquals(1, activity.findViewById<SeekBar>(R.id.delayBar).progress)
-        assertEquals(0, activity.findViewById<SeekBar>(R.id.fallbackBar).progress)
+        assertEquals(0, activity.findViewById<SeekBar>(R.id.delayBar).progress)
+        assertEquals(1, activity.findViewById<SeekBar>(R.id.fallbackBar).progress)
+        assertTrue(activity.findViewById<MaterialSwitch>(R.id.switchFastSkip).isChecked)
+        activity.findViewById<MaterialSwitch>(R.id.switchFastSkip).performClick()
+        assertFalse(Prefs.isFastSkipEnabled(activity))
         activity.findViewById<MaterialSwitch>(R.id.switchVisualFallback).performClick()
         assertFalse(Prefs.isVisualAdFallbackEnabled(activity))
         nav.selectedItemId = R.id.navTools

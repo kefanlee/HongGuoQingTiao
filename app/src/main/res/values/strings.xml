@@ -19,6 +19,8 @@
 
     <string name="switch_auto">自动上滑</string>
     <string name="switch_feedback">显示反馈悬浮球</string>
+    <string name="switch_fast_skip">快速跳过模式</string>
+    <string name="fast_skip_detail">提高扫描频率，缩短手势与重试间隔，倒计时结束即刻上滑。老旧机型卡顿时可关闭。</string>
     <string name="switch_visual_fallback">识别画面型广告</string>
     <string name="switch_ad_block">拦截广告请求</string>
     <string name="adblock_status_off">未开启，需要授权本地 VPN。开启后可能影响设备上的其他应用。</string>
@@ -105,9 +107,9 @@
     <string name="toast_service_not_running">请先开启无障碍服务</string>
 
     <string name="count_zero_literal">0</string>
-    <string name="half_seconds">%1$d.5 秒</string>
-    <string name="delay_literal">50 毫秒</string>
-    <string name="fallback_literal">0.5 秒</string>
+    <string name="tenths_seconds">%1$d.%2$d 秒</string>
+    <string name="delay_literal">0 毫秒</string>
+    <string name="fallback_literal">0.3 秒</string>
     <string name="targets_literal">红果短剧、红果免费漫剧</string>
 
     <string name="version_label">红果轻跳 v%1$s · kefanlee</string>
@@ -139,6 +141,12 @@
     <string name="resume_auto">恢复自动上滑</string>
     <string name="feedback_error">生成反馈失败，请稍后重试</string>
     <string name="log_share_title">红果轻跳运行日志</string>
+    <string name="study_only_footer">本软件开源免费，仅供个人技术学习与交流使用</string>
+    <string name="btn_disclaimer">免责声明 · 仅供学习交流</string>
+    <string name="disclaimer_title">使用前免责声明</string>
+    <string name="disclaimer_message">欢迎使用红果轻跳。在开始使用前，请仔细阅读并确认以下条款：\n\n1. 仅供学习交流：本软件为开源技术研究项目，完全免费，仅供个人学习 Android 无障碍服务与本地网络过滤技术交流使用，严禁用于任何商业用途、二次倒卖或违法违规行为。\n\n2. 运行机制说明：本软件仅通过系统无障碍权限模拟操作及可选本地 VPN 过滤 DNS 查询，不破解、不逆向、不修改任何第三方应用客户端。\n\n3. 风险自担：使用自动化辅助工具可能涉及第三方平台用户协议限制，由此产生的账号限制、功能异常或其他一切后果均由使用者自行承担，开发者不承担任何法律及连带责任。\n\n4. 合规提示：请在下载学习研究后 24 小时内自行删除。如不同意以上条款，请点击「不同意并退出」。</string>
+    <string name="disclaimer_agree">同意并继续</string>
+    <string name="disclaimer_disagree">不同意并退出</string>
     <string name="help_title">使用指南与权限说明</string>
     <string name="help_message">1. 在系统无障碍设置中启用「红果轻跳 · 自动上滑」。服务会读取文字和控件布局，执行上滑或点击跳过。\n\n2. 保持「自动上滑」开启，打开红果短剧或红果免费漫剧。遇到误翻页，可在「规则」中延长等待时间或关闭画面识别。\n\n3. 拦截广告请求是可选功能，使用本地 VPN 精准过滤广告与穿山甲域名（不误伤正片视频），可能与其他 VPN 冲突。\n\n4. 建议在红果「我的 → 设置 → 关于红果 → 了解与管理广告推送」中关闭个性化与程序化广告，配合本工具体验更佳。\n\n累计次数按跳过动作统计，包含重试。</string>
 </resources>

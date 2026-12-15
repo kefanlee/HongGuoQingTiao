@@ -23,6 +23,8 @@ object Prefs {
     private const val KEY_FB_BTN = "feedback_button"
     private const val KEY_FB_Y = "feedback_btn_y"
     private const val KEY_VISUAL_FALLBACK = "visual_ad_fallback"
+    private const val KEY_FAST_SKIP = "fast_skip"
+    private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
     private const val KEY_ADBLOCK = "adblock_enabled"
     private const val KEY_ADBLOCK_COUNT = "adblock_blocked_count"
     private const val KEY_ADBLOCK_CUSTOM = "adblock_custom_domains"
@@ -40,12 +42,12 @@ object Prefs {
     fun setAutoSwipeEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(KEY_AUTO, v).apply()
 
-    fun getExtraDelayMs(ctx: Context) = sp(ctx).getInt(KEY_DELAY, 50)
+    fun getExtraDelayMs(ctx: Context) = sp(ctx).getInt(KEY_DELAY, 0)
 
     fun setExtraDelayMs(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_DELAY, v).apply()
 
     /** 无倒计时广告的兜底等待时长（毫秒），到点后开始尝试上滑 */
-    fun getFallbackWaitMs(ctx: Context) = sp(ctx).getInt(KEY_FALLBACK, 500)
+    fun getFallbackWaitMs(ctx: Context) = sp(ctx).getInt(KEY_FALLBACK, 300)
 
     fun setFallbackWaitMs(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_FALLBACK, v).apply()
 
@@ -71,6 +73,18 @@ object Prefs {
 
     fun setVisualAdFallbackEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(KEY_VISUAL_FALLBACK, v).apply()
+
+    /** 快速跳过模式：提高扫描频率、缩短手势与重试等待（默认开启） */
+    fun isFastSkipEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_FAST_SKIP, true)
+
+    fun setFastSkipEnabled(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_FAST_SKIP, v).apply()
+
+    /** 首次进入免责声明同意状态：未同意前禁止使用应用与跳过服务 */
+    fun isDisclaimerAccepted(ctx: Context) = sp(ctx).getBoolean(KEY_DISCLAIMER_ACCEPTED, false)
+
+    fun setDisclaimerAccepted(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_DISCLAIMER_ACCEPTED, v).apply()
 
     /** 广告请求拦截（本地 VPN / DNS 过滤）：默认关闭，需用户手动开启并授权系统 VPN */
     fun isAdBlockEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_ADBLOCK, false)

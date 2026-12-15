@@ -6,7 +6,7 @@
     android:visibility="visible" android:scrollbars="none">
     <LinearLayout style="@style/Page">
 
-        <LinearLayout style="@style/Panel"
+        <LinearLayout android:id="@+id/heroCard" style="@style/Panel"
             android:background="@drawable/bg_hero" android:padding="20dp">
 
             <LinearLayout style="@style/Row">
@@ -26,6 +26,7 @@
                     </LinearLayout>
                 </LinearLayout>
                 <ImageView
+                    android:id="@+id/heroFruit"
                     android:layout_width="0dp" android:layout_height="122dp" android:layout_weight="1"
                     android:contentDescription="@null" android:src="@drawable/fruit_flight"
                     android:scaleType="fitCenter" />
@@ -40,7 +41,7 @@
                 app:icon="@drawable/ic_arrow" app:iconGravity="textEnd" app:iconSize="20dp" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Row" android:layout_marginTop="10dp">
+        <LinearLayout android:id="@+id/shortcutRow" style="@style/Row" android:layout_marginTop="10dp">
             <com.google.android.material.button.MaterialButton android:id="@+id/btnShortcut" style="@style/PairButton"
                 android:layout_marginEnd="6dp" android:text="@string/btn_open_target"
                 app:icon="@drawable/ic_play" />
@@ -52,7 +53,7 @@
         <TextView style="@style/Label" android:layout_marginTop="20dp" android:paddingStart="4dp"
             android:paddingEnd="4dp" android:text="@string/quick_controls" android:textSize="18sp" />
 
-        <LinearLayout style="@style/Panel" android:layout_marginTop="10dp">
+        <LinearLayout android:id="@+id/quickControlsPanel" style="@style/Panel" android:layout_marginTop="10dp">
             <LinearLayout android:id="@+id/rowAuto" style="@style/Row">
                 <ImageView
                     android:layout_width="42dp" android:layout_height="42dp"
@@ -95,5 +96,9 @@
             android:layout_gravity="center_horizontal" android:layout_marginTop="12dp"
             android:minHeight="48dp" android:text="@string/help_title" android:textColor="@color/muted"
             app:icon="@drawable/ic_help" app:iconTint="@color/muted" app:iconSize="18dp" />
+
+        <TextView style="@style/Detail"
+            android:layout_marginTop="2dp" android:gravity="center"
+            android:text="@string/study_only_footer" android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
