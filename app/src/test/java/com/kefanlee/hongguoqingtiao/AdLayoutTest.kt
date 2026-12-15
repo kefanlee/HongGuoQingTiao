@@ -163,4 +163,26 @@ class AdLayoutTest {
         assertNull(decide(timer, 2000))
         assertNull(decide(timer, 3000))
     }
+
+    @Test fun recommendFeedTextlessGameCardIsDetectedWithoutFalseSwipingDrama() {
+        val navTabs = arrayOf(
+            node("TextView", Rect(160, 120, 280, 180), "关注"),
+            node("TextView", Rect(300, 120, 420, 180), "漫剧"),
+            node("TextView", Rect(450, 120, 600, 180), "真人剧"),
+            node("TextView", Rect(640, 120, 760, 180), "推荐"),
+            node("TextView", Rect(60, 1860, 200, 1950), "首页"),
+            node("TextView", Rect(300, 1860, 440, 1950), "剧场"),
+            node("TextView", Rect(560, 1860, 700, 1950), "商城"),
+            node("TextView", Rect(820, 1860, 960, 1950), "我的")
+        )
+        val gameFeed = scan(stream(), *navTabs)
+        assertEquals(Kind.FEED_PLAYABLE, gameFeed.visualKind)
+        assertNull(planner.next(gameFeed, 0L, true, 300, 0, fast = true).action)
+        assertNull(planner.next(gameFeed, 499L, true, 300, 0, fast = true).action)
+        assertEquals(Action.SWIPE, planner.next(gameFeed, 500L, true, 300, 0, fast = true).action)
+
+        // Adding a normal drama title in the content area must prevent FEED_PLAYABLE classification.
+        val dramaFeed = scan(stream(), *navTabs, node("TextView", Rect(40, 1500, 500, 1580), "霸总短剧第1集"))
+        assertNull(dramaFeed.visualKind)
+    }
 }

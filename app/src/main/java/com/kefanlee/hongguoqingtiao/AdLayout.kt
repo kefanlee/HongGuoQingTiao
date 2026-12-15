@@ -7,9 +7,14 @@ internal class AdLayout(private val frame: Rect) {
     enum class Kind(val label: String) {
         LIVE("直播播放器与底部箭头"),
         PLAYABLE("试玩画面与底部箭头"),
+        FEED_PLAYABLE("推荐流游戏或试玩画面"),
         WIDE("横屏推广侧栏已展开"),
         WIDE_WAIT("横屏推广卡片尚未展开"),
         EMBEDDED("内嵌推广画面")
+    }
+
+    private companion object {
+        val NAV_TABS = setOf("首页", "剧场", "商城", "我的", "关注", "漫剧", "真人剧", "推荐", "短剧", "福利", "发现")
     }
 
     private var pager = false
@@ -24,6 +29,8 @@ internal class AdLayout(private val frame: Rect) {
     private var smallCard = false
     private var leftIcon = false
     private var rightIcon = false
+    private var navTabCount = 0
+    private var contentTextCount = 0
     var program = false
         private set
     private val landscape = frame.width() > frame.height()
@@ -43,6 +50,12 @@ internal class AdLayout(private val frame: Rect) {
         if (isProgramControl(text) || isProgramControl(desc)) program = true
         val w = frame.width()
         val h = frame.height()
+        val label = text ?: desc
+        if (label != null) {
+            val yRatio = (box.exactCenterY() - frame.top) / h
+            val isOuterNav = label in NAV_TABS && (yRatio < 0.16f || yRatio > 0.86f)
+            if (isOuterNav) navTabCount++ else contentTextCount++
+        }
         val full = box.width() >= w * .80f && box.height() >= h * .65f
         if (full) {
             if (name?.endsWith("ViewPager") == true || name?.endsWith("ViewPager2") == true) pager = true
@@ -85,11 +98,17 @@ internal class AdLayout(private val frame: Rect) {
             if (sidePanel) return Kind.WIDE
             if (smallCard) return Kind.WIDE_WAIT
         }
-        if (textCount > 5 || surfaceBottom == 0) return null
+        // 首页推荐流中：仅顶部/底部导航栏可读，中间内容区无任何可读文字（正常短剧必有剧名/互动控件），
+        // 且存在全屏画布/播放器/分页容器 -> 自绘小游戏或试玩广告卡片。
+        if (!landscape && navTabCount >= 4 && contentTextCount == 0 && (surfaceBottom > 0 || pager)) {
+            return Kind.FEED_PLAYABLE
+        }
+        val bodyTexts = if (navTabCount >= 4) contentTextCount else textCount
+        if (bodyTexts > 5 || surfaceBottom == 0) return null
         val arrow = arrowTop >= surfaceBottom - frame.height() * .015f && arrowTop > 0
         if (arrow && live) return Kind.LIVE
         if (arrow && (pager || hiddenEpisodes || chip)) return Kind.PLAYABLE
-        if ((live || web) && hiddenEpisodes && pager && textCount <= 2) return Kind.EMBEDDED
+        if ((live || web) && hiddenEpisodes && pager && bodyTexts <= 2) return Kind.EMBEDDED
         return null
     }
 

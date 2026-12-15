@@ -14,7 +14,7 @@ internal class SkipPlanner {
         val scanIn: Long = 350L
     )
 
-    private enum class Signal { BUTTON, UNLOCK, LIVE, PLAYABLE, WIDE, EMBEDDED, PROMO, CHIP, MALL }
+    private enum class Signal { BUTTON, UNLOCK, LIVE, PLAYABLE, FEED_PLAYABLE, WIDE, EMBEDDED, PROMO, CHIP, MALL }
     private var candidate: Signal? = null
     private var due = 0L
     private var lastSeen = 0L
@@ -86,6 +86,7 @@ internal class SkipPlanner {
             layout == AdLayout.Kind.WIDE -> Signal.WIDE
             layout == AdLayout.Kind.LIVE -> Signal.LIVE
             layout == AdLayout.Kind.PLAYABLE -> Signal.PLAYABLE
+            layout == AdLayout.Kind.FEED_PLAYABLE -> Signal.FEED_PLAYABLE
             layout == AdLayout.Kind.EMBEDDED -> Signal.EMBEDDED
             f.adChip -> Signal.CHIP
             visual && f.mallPromoAd -> Signal.MALL
@@ -113,6 +114,7 @@ internal class SkipPlanner {
                 released -> effectiveDelay
                 signal == Signal.UNLOCK && f.adChip -> 0L
                 signal == Signal.UNLOCK -> if (fast) 60L else 180L
+                signal == Signal.FEED_PLAYABLE -> if (fast) 500L else maxOf(effectiveWait, 1000L)
                 signal == Signal.EMBEDDED -> if (fast) 300L else maxOf(effectiveWait, 1500L)
                 else -> effectiveWait
             }
@@ -124,7 +126,8 @@ internal class SkipPlanner {
             if (signal == Signal.BUTTON || signal == Signal.UNLOCK) 0L else lockUntil)
         // A textless ad may keep its arrow visible during an unreported lock.
         // Space out the last two checks, and only retry on a fresh matching layout.
-        val strongLayout = signal == Signal.LIVE || signal == Signal.PLAYABLE || signal == Signal.WIDE
+        val strongLayout = signal == Signal.LIVE || signal == Signal.PLAYABLE ||
+            signal == Signal.FEED_PLAYABLE || signal == Signal.WIDE
         val limit = when {
             signal == Signal.EMBEDDED -> 2
             strongLayout -> 6

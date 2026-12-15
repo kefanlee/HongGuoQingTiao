@@ -105,7 +105,7 @@ class AdSkipService : AccessibilityService() {
         private const val FAST_POLL_INTERVAL_MS = 120L
         private const val MIN_SCAN_GAP_MS = 100L
         private const val FAST_MIN_SCAN_GAP_MS = 30L
-        private const val WINDOW_NODE_LIMIT = 900
+        private const val WINDOW_NODE_LIMIT = 1400
 
         const val MAX_LOG_ENTRIES = 100
 
@@ -605,7 +605,7 @@ class AdSkipService : AccessibilityService() {
             SkipPlanner.Action.SWIPE -> {
                 lastSheetLikely = found.sheet || found.promoAd || found.mallPromoAd ||
                     found.visualKind == AdLayout.Kind.LIVE || found.visualKind == AdLayout.Kind.PLAYABLE ||
-                    found.visualKind == AdLayout.Kind.EMBEDDED
+                    found.visualKind == AdLayout.Kind.FEED_PLAYABLE || found.visualKind == AdLayout.Kind.EMBEDDED
                 swipeUp(reason)
             }
         }
