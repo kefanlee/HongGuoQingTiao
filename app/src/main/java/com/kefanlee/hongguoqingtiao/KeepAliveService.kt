@@ -23,7 +23,10 @@ class KeepAliveService : Service() {
         private const val NOTIFICATION_ID = 2002
 
         fun sync(ctx: Context) {
-            val want = Prefs.isKeepAliveNotificationEnabled(ctx) && AdSkipService.running.value
+            // 广告拦截 VPN 运行中本身已是前台服务，无需再挂第二条重复常驻通知。
+            val want = Prefs.isKeepAliveNotificationEnabled(ctx) &&
+                AdSkipService.running.value &&
+                !AdBlockState.running.value
             val intent = Intent(ctx, KeepAliveService::class.java)
             if (want) {
                 runCatching { ContextCompat.startForegroundService(ctx, intent) }

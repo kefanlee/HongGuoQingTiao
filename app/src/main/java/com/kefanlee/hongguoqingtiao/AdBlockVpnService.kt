@@ -138,6 +138,7 @@ class AdBlockVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             AdBlockState.running.value = true
+            KeepAliveService.sync(this)
         }
         return START_STICKY
     }
@@ -150,6 +151,7 @@ class AdBlockVpnService : VpnService() {
     override fun onDestroy() {
         running = false
         AdBlockState.running.value = false
+        KeepAliveService.sync(this)
         AdBlockState.persist(this)
         mainHandler.removeCallbacks(rebuildRunnable)
         if (callbackRegistered) {
@@ -250,6 +252,7 @@ class AdBlockVpnService : VpnService() {
     private fun shutdownTunnel() {
         running = false
         AdBlockState.running.value = false
+        KeepAliveService.sync(this)
         AdBlockState.persist(this)
         closeTunnel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
