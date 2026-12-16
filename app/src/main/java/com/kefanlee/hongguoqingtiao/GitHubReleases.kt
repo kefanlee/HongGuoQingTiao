@@ -87,13 +87,17 @@ internal object GitHubReleases {
         connection.inputStream.bufferedReader().use { parse(it.readText()) }
     }
 
-    suspend fun download(ctx: Context, release: Release): File {
+    suspend fun download(
+        ctx: Context,
+        release: Release,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): File {
         val directory = File(ctx.cacheDir, "update").apply { mkdirs() }
         val temp = File.createTempFile("qingtiao-", ".apk", directory)
         try {
             request(release.url) { connection ->
                 check(connection.responseCode == 200 && connection.url.protocol == "https")
-                connection.inputStream.use { copyChecked(it, temp, release) }
+                connection.inputStream.use { copyChecked(it, temp, release, onProgress) }
             }
             currentCoroutineContext().ensureActive()
             verifyApk(ctx, temp, release.version)
@@ -105,10 +109,16 @@ internal object GitHubReleases {
         }
     }
 
-    internal suspend fun copyChecked(input: InputStream, temp: File, release: Release) {
+    internal suspend fun copyChecked(
+        input: InputStream,
+        temp: File,
+        release: Release,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ) {
         val hash = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(32 * 1024)
         var total = 0L
+        var lastNotify = 0L
         temp.outputStream().use { out ->
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -118,6 +128,11 @@ internal object GitHubReleases {
                 check(total <= release.size)
                 hash.update(buffer, 0, count)
                 out.write(buffer, 0, count)
+                val now = System.nanoTime()
+                if (total == release.size || now - lastNotify >= 80_000_000L) {
+                    lastNotify = now
+                    onProgress(total, release.size)
+                }
             }
         }
         check(total == release.size)

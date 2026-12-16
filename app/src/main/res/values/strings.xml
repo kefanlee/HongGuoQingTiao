@@ -45,6 +45,7 @@
     <string name="switch_visual_fallback">识别画面型广告</string>
     <string name="switch_ad_block">拦截广告请求</string>
     <string name="adblock_status_off">未开启 · 使用本地 VPN 过滤广告域名</string>
+    <string name="adblock_status_waiting">等待自动恢复 · 若开启了其他 VPN，关闭后将自动接管</string>
     <string name="adblock_status_on_none">拦截运行中，等待广告请求…</string>
     <string name="adblock_status_on_fmt">已拦截 %1$d 次 · 最近：%2$s</string>
     <string name="btn_adblock_test">测试拦截</string>
@@ -108,7 +109,9 @@
     <string name="btn_repo">开源仓库</string>
     <string name="btn_releases">版本记录</string>
     <string name="update_checking">正在检查…</string>
-    <string name="update_downloading">正在下载 v%1$s…</string>
+    <string name="update_downloading">正在下载 v%1$s</string>
+    <string name="update_connecting">正在连接下载服务器…</string>
+    <string name="update_progress_fmt">已下载 %1$.1f MB / %2$.1f MB · %3$d%%</string>
     <string name="update_none">暂时没有发布正式版</string>
     <string name="update_current">已是最新版本（v%1$s）</string>
     <string name="update_available_fmt">发现新版本 v%1$s</string>
@@ -159,6 +162,7 @@
     <string name="quick_controls">快捷开关</string>
     <string name="auto_detail">识别广告与倒计时，自动滑到下一集</string>
     <string name="block_detail">本地 VPN 过滤广告域名，不伤正片</string>
+    <string name="block_paused_vpn">等待恢复（可能被其他 VPN 占用）</string>
     <string name="block_count">已拦截 %1$d 次广告请求</string>
     <string name="visual_detail">无文字提示时通过画面结构识别直播、小游戏与横屏广告，误翻页时可关闭。</string>
     <string name="delay_title">倒计时结束后延迟</string>

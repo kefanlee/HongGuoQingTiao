@@ -884,16 +884,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAdBlockStatus() {
         val tv = adBlockStatus ?: return
-        val active = Prefs.isAdBlockEnabled(this) && AdBlockState.running.value
-        findViewById<TextView>(R.id.adBlockDetail).text = if (active) {
-            getString(R.string.block_count, AdBlockState.blockedCount.value)
-        } else getString(R.string.block_detail)
+        val enabled = Prefs.isAdBlockEnabled(this)
+        val active = enabled && AdBlockState.running.value
+        findViewById<TextView>(R.id.adBlockDetail).text = when {
+            active -> getString(R.string.block_count, AdBlockState.blockedCount.value)
+            enabled -> getString(R.string.block_paused_vpn)
+            else -> getString(R.string.block_detail)
+        }
         val latest = AdBlockState.recent.value.firstOrNull()
         tv.text = when {
-            !active ->
-                getString(R.string.adblock_status_off)
-            latest == null ->
-                getString(R.string.adblock_status_on_none)
+            !enabled -> getString(R.string.adblock_status_off)
+            !active -> getString(R.string.adblock_status_waiting)
+            latest == null -> getString(R.string.adblock_status_on_none)
             else -> getString(
                 R.string.adblock_status_on_fmt,
                 AdBlockState.blockedCount.value,

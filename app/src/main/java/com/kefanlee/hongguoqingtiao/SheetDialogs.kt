@@ -50,11 +50,15 @@ internal object SheetDialogs {
         if (selectable) msg.setTextIsSelectable(true)
 
         val scroll = root.findViewById<ScrollView>(R.id.sheetScroll)
-        val maxScrollHeight = (context.resources.displayMetrics.heightPixels * 0.44f).toInt()
-        scroll.post {
-            if (scroll.height > maxScrollHeight) {
-                scroll.layoutParams = scroll.layoutParams.apply { height = maxScrollHeight }
-            }
+        val dm = context.resources.displayMetrics
+        val maxScrollHeight = (dm.heightPixels * 0.36f).toInt()
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            minOf(dm.widthPixels, (520 * dm.density).toInt()) - (68 * dm.density).toInt(),
+            View.MeasureSpec.AT_MOST
+        )
+        msg.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        if (msg.measuredHeight > maxScrollHeight) {
+            scroll.layoutParams = scroll.layoutParams.apply { height = maxScrollHeight }
         }
 
         fun bind(id: Int, action: Action?) {
@@ -77,16 +81,16 @@ internal object SheetDialogs {
         dialog.setContentView(root)
         dialog.setCancelable(cancelable)
         dialog.setCanceledOnTouchOutside(cancelable)
+        dialog.behavior.apply {
+            maxWidth = (520 * dm.density).toInt()
+            maxHeight = (dm.heightPixels * 0.62f).toInt()
+            state = BottomSheetBehavior.STATE_EXPANDED
+            skipCollapsed = true
+            isDraggable = cancelable
+        }
         dialog.setOnShowListener {
             val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             sheet?.setBackgroundColor(Color.TRANSPARENT)
-            val maxW = (520 * context.resources.displayMetrics.density).toInt()
-            dialog.behavior.apply {
-                maxWidth = maxW
-                state = BottomSheetBehavior.STATE_EXPANDED
-                skipCollapsed = true
-                isDraggable = cancelable
-            }
         }
         if (onDismiss != null) {
             dialog.setOnDismissListener { onDismiss() }

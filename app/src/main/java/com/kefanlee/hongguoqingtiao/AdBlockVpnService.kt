@@ -134,7 +134,6 @@ class AdBlockVpnService : VpnService() {
 
         if (!running) {
             if (!establishVpn()) {
-                Prefs.setAdBlockEnabled(this, false)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -144,7 +143,7 @@ class AdBlockVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        Prefs.setAdBlockEnabled(this, false)
+        // 被其他 VPN 顶掉或覆盖升级时不重置用户偏好，待空闲时自动恢复。
         stopSelf()
     }
 

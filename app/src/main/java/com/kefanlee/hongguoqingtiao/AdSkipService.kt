@@ -264,6 +264,11 @@ class AdSkipService : AccessibilityService() {
         loadSavedLogs(this)
         running.value = true
         KeepAliveService.sync(this)
+        if (Prefs.isAdBlockEnabled(this) && !AdBlockState.running.value &&
+            runCatching { android.net.VpnService.prepare(this) == null }.getOrDefault(false)
+        ) {
+            AdBlockVpnService.start(this)
+        }
         skipCount.value = Prefs.getSkipCount(this)
         todaySkipCount.value = Prefs.getTodaySkipCount(this)
         // 监测列表固定为两款红果官方应用（短剧 + 免费漫剧）：清理历史遗留（曾因"自动学习"

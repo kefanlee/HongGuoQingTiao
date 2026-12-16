@@ -12,7 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Button
-import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -21,8 +21,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -251,16 +253,49 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
         busy = true
         button.isEnabled = false
         var job: Job? = null
-        val progress = MaterialAlertDialogBuilder(activity)
-            .setTitle(activity.getString(R.string.update_downloading, release.version))
-            .setView(ProgressBar(activity))
-            .setCancelable(false)
-            .setNegativeButton(android.R.string.cancel) { _, _ -> job?.cancel() }
-            .show()
+        val dialog = BottomSheetDialog(activity)
+        val view = activity.layoutInflater.inflate(R.layout.sheet_download, null)
+        view.findViewById<TextView>(R.id.downloadTitle).text =
+            activity.getString(R.string.update_downloading, release.version)
+        val statusView = view.findViewById<TextView>(R.id.downloadStatus)
+        val bar = view.findViewById<LinearProgressIndicator>(R.id.downloadProgress)
+        statusView.setText(R.string.update_connecting)
+        view.findViewById<Button>(R.id.btnCancelDownload).setOnClickListener {
+            job?.cancel()
+            dialog.dismiss()
+        }
+        dialog.setContentView(view)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            dialog.behavior.apply {
+                maxWidth = (520 * activity.resources.displayMetrics.density).toInt()
+                state = BottomSheetBehavior.STATE_EXPANDED
+                skipCollapsed = true
+                isDraggable = false
+            }
+        }
+        dialog.show()
         job = activity.lifecycleScope.launch {
             try {
                 val apk = withContext(Dispatchers.IO) {
-                    GitHubReleases.download(activity.applicationContext, release)
+                    GitHubReleases.download(activity.applicationContext, release) { done, total ->
+                        val pct = if (total > 0) ((done * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        val doneMb = done / (1024.0 * 1024.0)
+                        val totalMb = total / (1024.0 * 1024.0)
+                        activity.runOnUiThread {
+                            if (bar.isIndeterminate) {
+                                bar.isIndeterminate = false
+                                bar.max = 100
+                            }
+                            bar.setProgressCompat(pct, true)
+                            statusView.text = activity.getString(
+                                R.string.update_progress_fmt, doneMb, totalMb, pct
+                            )
+                        }
+                    }
                 }
                 activity.lifecycle.withResumed { install(apk) }
             } catch (e: CancellationException) {
@@ -268,7 +303,7 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
             } catch (_: Exception) {
                 activity.lifecycle.withResumed { failure(R.string.update_invalid) }
             } finally {
-                progress.dismiss()
+                dialog.dismiss()
                 button.isEnabled = true
                 busy = false
             }
