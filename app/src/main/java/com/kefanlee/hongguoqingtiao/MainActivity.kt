@@ -471,9 +471,17 @@ class MainActivity : AppCompatActivity() {
             R.id.navRules to findViewById<ScrollView>(R.id.pageRules),
             R.id.navTools to findViewById<ScrollView>(R.id.pageTools)
         )
-        val backToHome = object : OnBackPressedCallback(false) {
+        val backToHome = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                navigation.selectedItemId = R.id.navHome
+                if (navigation.selectedItemId != R.id.navHome) {
+                    navigation.selectedItemId = R.id.navHome
+                } else if (Prefs.isHideFromRecentsEnabled(this@MainActivity)) {
+                    finishAndRemoveTask()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
             }
         }
         onBackPressedDispatcher.addCallback(this, backToHome)
@@ -492,7 +500,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             currentPageId = id
-            backToHome.isEnabled = id != R.id.navHome
         }
         navigation.setOnItemSelectedListener {
             select(it.itemId, animate = true)
@@ -692,6 +699,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyHideFromRecents(Prefs.isHideFromRecentsEnabled(this))
         heroFloat?.start()
         if (!Prefs.isDisclaimerAccepted(this)) {
             showDisclaimerDialog(mandatory = true)
@@ -715,6 +723,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        applyHideFromRecents(Prefs.isHideFromRecentsEnabled(this))
         heroFloat?.stop()
         super.onPause()
     }

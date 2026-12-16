@@ -80,7 +80,9 @@ internal object SheetDialogs {
         dialog.setOnShowListener {
             val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             sheet?.setBackgroundColor(Color.TRANSPARENT)
+            val maxW = (520 * context.resources.displayMetrics.density).toInt()
             dialog.behavior.apply {
+                maxWidth = maxW
                 state = BottomSheetBehavior.STATE_EXPANDED
                 skipCollapsed = true
                 isDraggable = cancelable
