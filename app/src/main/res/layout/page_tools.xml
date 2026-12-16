@@ -22,6 +22,12 @@
             <Button android:id="@+id/btnQuickReport"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="8dp" android:text="@string/btn_quick_report" />
+            <LinearLayout style="@style/Row" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnEmailFeedback" style="@style/PairButton"
+                    android:layout_marginEnd="5dp" android:text="@string/btn_email_feedback" />
+                <Button android:id="@+id/btnGitHubIssue" style="@style/PairButton"
+                    android:layout_marginStart="5dp" android:text="@string/btn_github_issue" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout style="@style/Panel">

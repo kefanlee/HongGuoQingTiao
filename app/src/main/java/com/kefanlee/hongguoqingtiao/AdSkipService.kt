@@ -35,6 +35,7 @@ import java.util.Locale
 class AdSkipService : AccessibilityService() {
 
     enum class State { IDLE, MONITORING, AD_COUNTDOWN, AD_FALLBACK }
+    enum class FeedbackChannel { EMAIL, SHARE, GITHUB_ISSUE }
 
     companion object {
         /**
@@ -114,6 +115,7 @@ class AdSkipService : AccessibilityService() {
         val state = MutableStateFlow(State.IDLE)
         val countdownRemain = MutableStateFlow(-1)
         val skipCount = MutableStateFlow(0)
+        val todaySkipCount = MutableStateFlow(0)
         val logs = MutableStateFlow<List<String>>(emptyList())
 
         @Volatile
@@ -121,6 +123,16 @@ class AdSkipService : AccessibilityService() {
 
         @Volatile
         private var instance: AdSkipService? = null
+
+        /** 一键关闭无障碍服务（Android 7.0+ 原生支持，无需进入系统设置） */
+        fun requestDisableSelf(): Boolean {
+            val svc = instance ?: return false
+            svc.mainHandler.post {
+                svc.appendLog("已一键关闭无障碍服务")
+                svc.disableSelf()
+            }
+            return true
+        }
 
         /** 从主界面手动触发一次上滑，用于验证手势在当前设备上是否有效 */
         fun requestTestSwipe(): Boolean {
@@ -141,10 +153,15 @@ class AdSkipService : AccessibilityService() {
         const val EXTRA_REPORT_ID = "feedbackId"
 
         /** A stale dialog must never submit or cancel a more recent screenshot. */
-        fun submitPendingFeedback(host: android.app.Activity, id: Long, note: String): Boolean {
+        fun submitPendingFeedback(
+            host: android.app.Activity,
+            id: Long,
+            note: String,
+            channel: FeedbackChannel = FeedbackChannel.SHARE
+        ): Boolean {
             val svc = instance ?: return false
             if (svc.pending?.id != id) return false
-            svc.submitPendingInternal(host, note)
+            svc.submitPendingInternal(host, note, channel)
             return true
         }
 
@@ -242,6 +259,7 @@ class AdSkipService : AccessibilityService() {
         loadSavedLogs(this)
         running.value = true
         skipCount.value = Prefs.getSkipCount(this)
+        todaySkipCount.value = Prefs.getTodaySkipCount(this)
         // 监测列表固定为两款红果官方应用（短剧 + 免费漫剧）：清理历史遗留（曾因"自动学习"
         // 误加其他应用，导致"打开红果短剧"提示未安装、并误监测无关应用）；
         // 老版本升级后这一步会自动把「红果免费漫剧」补进监测列表
@@ -617,6 +635,7 @@ class AdSkipService : AccessibilityService() {
         if (accepted) {
             skipCount.value += 1
             Prefs.setSkipCount(this, skipCount.value)
+            todaySkipCount.value = Prefs.incrementTodaySkipCount(this)
         } else {
             planner.rejected(now, fast)
             appendLog("动作未被系统接受，将复查当前页面")
@@ -789,12 +808,12 @@ class AdSkipService : AccessibilityService() {
         }
     }
 
-    /** 合并用户描述，按构建配置分享或提交。 */
-    private fun submitPendingInternal(host: android.app.Activity, note: String) {
+    /** 合并用户描述，按选择渠道提交到 GitHub Issue 或本地分享。 */
+    private fun submitPendingInternal(host: android.app.Activity, note: String, channel: FeedbackChannel) {
         val report = pending ?: return
         clearPending()
         appendLog("已确认生成反馈")
-        finishReport(host, report.shot, note.trim(), report.scan, report.texts)
+        finishReport(host, report.shot, note.trim(), report.scan, report.texts, channel)
     }
 
     private fun clearPending() {
@@ -807,7 +826,8 @@ class AdSkipService : AccessibilityService() {
         bmp: Bitmap?,
         note: String,
         scanSnapshot: ScanResult?,
-        screenTexts: List<String>
+        screenTexts: List<String>,
+        channel: FeedbackChannel
     ) {
         try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
@@ -825,10 +845,66 @@ class AdSkipService : AccessibilityService() {
                 }
             }
             appendLog("反馈已生成：${txtFile.name}${if (imgFile != null) "（含截图）" else "（无截图）"}")
-            shareReport(host, reportText, imgFile)
+            when (channel) {
+                FeedbackChannel.EMAIL -> sendEmailFeedback(host, note, reportText, imgFile)
+                FeedbackChannel.GITHUB_ISSUE -> openGitHubIssue(host, note, reportText)
+                FeedbackChannel.SHARE -> shareReport(host, reportText, imgFile)
+            }
         } catch (e: Exception) {
             appendLog("反馈生成失败：${e.message}")
             Toast.makeText(host, R.string.feedback_error, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun sendEmailFeedback(host: android.app.Activity, note: String, reportText: String, screenshot: File?) {
+        runCatching {
+            val cm = host.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("feedback", reportText))
+        }
+        val subject = "[红果轻跳反馈] ${note.ifBlank { "广告跳过问题" }.take(36)} (v${BuildConfig.VERSION_NAME})"
+        val mailIntent = if (screenshot != null && screenshot.isFile) {
+            val imgUri = FileProvider.getUriForFile(host, "$packageName.fileprovider", screenshot)
+            Intent(Intent.ACTION_SEND).apply {
+                selector = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(GitHubReleases.FEEDBACK_EMAIL))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, reportText)
+                putExtra(Intent.EXTRA_STREAM, imgUri)
+                clipData = ClipData.newUri(host.contentResolver, "feedback_screenshot", imgUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${GitHubReleases.FEEDBACK_EMAIL}")).apply {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(GitHubReleases.FEEDBACK_EMAIL))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, reportText)
+            }
+        }
+        try {
+            host.startActivity(mailIntent)
+        } catch (_: Exception) {
+            Toast.makeText(host, R.string.feedback_no_email_app, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openGitHubIssue(host: android.app.Activity, note: String, reportText: String) {
+        runCatching {
+            val cm = host.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("feedback", reportText))
+        }
+        val title = "[反馈] ${note.ifBlank { "广告跳过问题" }.take(40)} (v${BuildConfig.VERSION_NAME})"
+        val compactBody = reportText.take(1400) +
+            "\n\n（完整诊断报告已自动复制到剪贴板，如被截断可直接粘贴补充；如有截图也可直接拖入上传）"
+        val uri = android.net.Uri.parse(GitHubReleases.ISSUES_URL).buildUpon()
+            .appendQueryParameter("title", title)
+            .appendQueryParameter("body", compactBody)
+            .build()
+        try {
+            Toast.makeText(host, R.string.feedback_github_opened, Toast.LENGTH_LONG).show()
+            host.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (e: Exception) {
+            appendLog("打开 GitHub 反馈页失败：${e.message}")
+            Toast.makeText(host, R.string.update_no_browser, Toast.LENGTH_LONG).show()
         }
     }
 

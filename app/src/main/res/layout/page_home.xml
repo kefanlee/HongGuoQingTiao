@@ -10,24 +10,37 @@
             android:background="@drawable/bg_hero" android:padding="20dp">
 
             <LinearLayout style="@style/Row">
-                <LinearLayout android:layout_width="0dp" android:layout_weight="1.1"
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1.15"
                     android:layout_height="wrap_content" android:orientation="vertical">
-                    <TextView style="@style/Label" android:text="@string/count_title"
-                        android:textSize="15sp" android:textColor="@color/hero_ink" />
+                    <TextView style="@style/Label" android:text="@string/today_count_title"
+                        android:textSize="14sp" android:textColor="@color/hero_ink" />
                     <LinearLayout style="@style/Row" android:gravity="bottom">
-                        <TextView android:id="@+id/countText"
+                        <TextView android:id="@+id/todayCountText"
                             android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-black" android:includeFontPadding="false"
                             android:text="@string/count_zero_literal" android:textColor="@color/hero_ink"
-                            android:textSize="54sp" android:letterSpacing="-0.04" />
+                            android:textSize="48sp" android:letterSpacing="-0.04" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp" android:text="@string/count_unit"
-                            android:textColor="@color/hero_ink" android:textSize="15sp" />
+                            android:layout_marginStart="6dp" android:text="@string/count_unit"
+                            android:textColor="@color/hero_ink" android:textSize="14sp" />
+                    </LinearLayout>
+                    <LinearLayout style="@style/Row" android:layout_marginTop="4dp" android:gravity="center_vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="@string/count_title" android:textColor="@color/hero_ink"
+                            android:textSize="13sp" android:alpha="0.82" />
+                        <TextView android:id="@+id/countText"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp" android:fontFamily="sans-serif-black"
+                            android:text="@string/count_zero_literal" android:textColor="@color/hero_ink"
+                            android:textSize="18sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_marginStart="3dp" android:text="@string/count_unit"
+                            android:textColor="@color/hero_ink" android:textSize="13sp" android:alpha="0.82" />
                     </LinearLayout>
                 </LinearLayout>
                 <ImageView
                     android:id="@+id/heroFruit"
-                    android:layout_width="0dp" android:layout_height="122dp" android:layout_weight="1"
+                    android:layout_width="0dp" android:layout_height="122dp" android:layout_weight="0.95"
                     android:contentDescription="@null" android:src="@drawable/fruit_flight"
                     android:scaleType="fitCenter" />
             </LinearLayout>
@@ -48,6 +61,15 @@
             <Button android:id="@+id/btnTestSwipe" style="@style/PairButton"
                 android:layout_marginStart="6dp" android:text="@string/btn_test_swipe"
                 android:enabled="false" app:icon="@drawable/ic_touch" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/serviceControlRow" style="@style/Row" android:layout_marginTop="8dp">
+            <Button android:id="@+id/btnTogglePause" style="@style/PairButton"
+                android:layout_marginEnd="6dp" android:text="@string/btn_pause_service"
+                android:enabled="false" />
+            <Button android:id="@+id/btnStopService" style="@style/PairButton"
+                android:layout_marginStart="6dp" android:text="@string/btn_stop_service"
+                android:enabled="false" android:textColor="@color/accent" />
         </LinearLayout>
 
         <TextView style="@style/Label" android:layout_marginTop="20dp" android:paddingStart="4dp"

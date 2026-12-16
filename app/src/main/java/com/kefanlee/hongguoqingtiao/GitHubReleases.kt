@@ -16,6 +16,8 @@ import java.security.MessageDigest
 internal object GitHubReleases {
     private const val REPO = "kefanlee/HongGuoQingTiao"
     const val REPO_URL = "https://github.com/$REPO"
+    const val ISSUES_URL = "$REPO_URL/issues/new"
+    const val FEEDBACK_EMAIL = "3505533435@qq.com"
     const val PAGE = "$REPO_URL/releases"
     const val APK_PATH = "update/HongGuoQingTiao.apk"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"

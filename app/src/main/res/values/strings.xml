@@ -60,7 +60,13 @@
     <string name="capture_auth_ok">屏幕截图已开启，反馈时将自动附带画面</string>
     <string name="capture_auth_cancel">未授权，反馈将不带截图</string>
     <string name="btn_check_update">检查更新</string>
+    <string name="btn_pause_service">一键暂停</string>
+    <string name="btn_resume_service">恢复运行</string>
+    <string name="btn_stop_service">关闭服务</string>
+    <string name="service_stopped_toast">已关闭无障碍服务，需要时可随时重新开启</string>
     <string name="btn_quick_report">生成截图反馈</string>
+    <string name="btn_email_feedback">邮件反馈</string>
+    <string name="btn_github_issue">GitHub 反馈</string>
     <string name="quick_report_started">正在准备截图和日志</string>
     <string name="quick_report_busy">操作太频繁，请稍后再试</string>
     <string name="quick_report_no_service">请先开启无障碍服务</string>
@@ -73,7 +79,11 @@
     <string name="feedback_chip_acc_swipe">误翻页了</string>
     <string name="feedback_chip_stuck">卡住不动</string>
     <string name="feedback_input_edit_hint">可再打字补充（可留空）</string>
-    <string name="feedback_input_submit">选择分享方式</string>
+    <string name="feedback_submit_email">邮件一键反馈（免注册，附截图）</string>
+    <string name="feedback_no_email_app">未检测到邮箱应用，反馈文字已复制，请发至 3505533435@qq.com</string>
+    <string name="feedback_submit_github">GitHub 反馈</string>
+    <string name="feedback_github_opened">已打开 GitHub 反馈页，完整诊断文字已复制到剪贴板</string>
+    <string name="feedback_input_submit">分享截图/文字</string>
     <string name="feedback_input_cancel">取消</string>
 
     <string name="section_feedback">问题反馈</string>
@@ -127,6 +137,7 @@
     <string name="nav_home">首页</string>
     <string name="nav_rules">规则</string>
     <string name="nav_tools">工具</string>
+    <string name="today_count_title">今日跳过</string>
     <string name="count_title">累计跳过</string>
     <string name="count_unit">次</string>
     <string name="state_no_access">开启服务后，在红果里自动跳过广告</string>
@@ -141,7 +152,7 @@
     <string name="timing_title">上滑时机</string>
     <string name="targets_title">监测应用</string>
     <string name="feedback_detail">仅在红果中显示，轻触即可生成反馈。</string>
-    <string name="local_detail">反馈可能包含截图、屏幕文字、设备信息和日志。确认后由你选择分享对象。</string>
+    <string name="local_detail">反馈包含可用的截图、屏幕文字、设备信息和日志，支持邮件一键直发（3505533435@qq.com，免注册）、GitHub 反馈或分享给好友。</string>
     <string name="log_empty">暂无运行记录</string>
     <string name="share_feedback">分享反馈</string>
     <string name="feedback_copied_with_image">反馈文字已复制到剪贴板，分享截图后可直接粘贴</string>

@@ -34,6 +34,7 @@ class MainActivityTest {
         AdSkipService.running.value = false
         AdSkipService.state.value = AdSkipService.State.IDLE
         AdSkipService.skipCount.value = 0
+        AdSkipService.todaySkipCount.value = 0
         AdSkipService.countdownRemain.value = -1
     }
 
@@ -167,6 +168,8 @@ class MainActivityTest {
         val nav = activity.findViewById<BottomNavigationView>(R.id.navigation)
         render(activity, "home")
         assertFalse(activity.findViewById<View>(R.id.btnTestSwipe).isEnabled)
+        assertFalse(activity.findViewById<View>(R.id.btnTogglePause).isEnabled)
+        assertFalse(activity.findViewById<View>(R.id.btnStopService).isEnabled)
         assertEquals(activity.getString(R.string.status_off), activity.findViewById<TextView>(R.id.statusPill).text)
         assertFalse(Prefs.isFeedbackButtonEnabled(activity))
         activity.findViewById<View>(R.id.rowAuto).performClick()
@@ -191,6 +194,8 @@ class MainActivityTest {
         nav.selectedItemId = R.id.navTools
         render(activity, "tools")
         assertTrue(activity.findViewById<View>(R.id.btnCheckUpdate).isShown)
+        activity.findViewById<View>(R.id.btnGitHubIssue).performClick()
+        assertEquals(GitHubReleases.ISSUES_URL, shadowOf(activity).nextStartedActivity.dataString)
         activity.findViewById<View>(R.id.btnReleases).performClick()
         assertEquals(GitHubReleases.PAGE, shadowOf(activity).nextStartedActivity.dataString)
         activity.findViewById<View>(R.id.btnRepo).performClick()
@@ -223,11 +228,15 @@ class MainActivityTest {
         val activity = controller.get()
         AdSkipService.running.value = true
         AdSkipService.skipCount.value = 128
+        AdSkipService.todaySkipCount.value = 18
         render(activity, "night")
         val status = activity.findViewById<TextView>(R.id.statusPill)
         assertEquals(activity.getString(R.string.status_on), status.text)
+        assertEquals("18", activity.findViewById<TextView>(R.id.todayCountText).text.toString())
         assertEquals("128", activity.findViewById<TextView>(R.id.countText).text.toString())
-        activity.findViewById<MaterialSwitch>(R.id.switchAuto).performClick()
+        assertTrue(activity.findViewById<View>(R.id.btnTogglePause).isEnabled)
+        assertTrue(activity.findViewById<View>(R.id.btnStopService).isEnabled)
+        activity.findViewById<View>(R.id.btnTogglePause).performClick()
         assertEquals(activity.getString(R.string.status_paused), status.text)
         activity.findViewById<View>(R.id.btnPrimary).performClick()
         assertTrue(Prefs.isAutoSwipeEnabled(activity))

@@ -41,7 +41,9 @@ class MainActivity : AppCompatActivity() {
     private var disclaimerDialog: androidx.appcompat.app.AlertDialog? = null
     private var heroFloat: MotionEffects.FloatController? = null
     private var countAnimator: android.animation.ValueAnimator? = null
+    private var todayCountAnimator: android.animation.ValueAnimator? = null
     private var displayedCount = -1
+    private var displayedTodayCount = -1
     private var lastPillActive: Boolean? = null
     internal lateinit var updates: UpdateChecker
         private set
@@ -124,10 +126,13 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.version_label, BuildConfig.VERSION_NAME)
         val statusPill = findViewById<TextView>(R.id.statusPill)
         val stateText = findViewById<TextView>(R.id.stateText)
+        val todayCountText = findViewById<TextView>(R.id.todayCountText)
         val countText = findViewById<TextView>(R.id.countText)
         val primary = findViewById<Button>(R.id.btnPrimary)
         val shortcut = findViewById<MaterialButton>(R.id.btnShortcut)
         val btnTestSwipe = findViewById<Button>(R.id.btnTestSwipe)
+        val btnTogglePause = findViewById<Button>(R.id.btnTogglePause)
+        val btnStopService = findViewById<Button>(R.id.btnStopService)
         val btnResetTargets = findViewById<Button>(R.id.btnResetTargets)
         val switchAuto = findViewById<MaterialSwitch>(R.id.switchAuto)
         val switchFeedback = findViewById<MaterialSwitch>(R.id.switchFeedback)
@@ -135,10 +140,10 @@ class MainActivity : AppCompatActivity() {
         val switchVisualFallback = findViewById<MaterialSwitch>(R.id.switchVisualFallback)
         heroFloat = MotionEffects.FloatController(findViewById(R.id.heroFruit))
         MotionEffects.attachPressBounce(
-            primary, shortcut, btnTestSwipe,
+            primary, shortcut, btnTestSwipe, btnTogglePause, btnStopService,
             findViewById(R.id.rowAuto), findViewById(R.id.rowBlock),
-            findViewById(R.id.btnQuickReport), findViewById(R.id.btnCheckUpdate),
-            findViewById(R.id.btnReleases)
+            findViewById(R.id.btnQuickReport), findViewById(R.id.btnGitHubIssue),
+            findViewById(R.id.btnCheckUpdate), findViewById(R.id.btnReleases)
         )
         if (savedInstanceState == null) {
             MotionEffects.animateStaggerEntrance(
@@ -198,6 +203,9 @@ class MainActivity : AppCompatActivity() {
             }
             lastPillActive = active
             btnTestSwipe.isEnabled = up
+            btnTogglePause.isEnabled = up
+            btnTogglePause.setText(if (active) R.string.btn_pause_service else R.string.btn_resume_service)
+            btnStopService.isEnabled = up
             primary.setText(when {
                 !up -> R.string.btn_accessibility_off
                 !active -> R.string.resume_auto
@@ -292,6 +300,22 @@ class MainActivity : AppCompatActivity() {
             showAdBlockDomainsDialog()
         }
 
+        btnTogglePause.setOnClickListener {
+            if (!AdSkipService.running.value) {
+                Toast.makeText(this, R.string.toast_service_not_running, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            switchAuto.isChecked = !switchAuto.isChecked
+        }
+        btnStopService.setOnClickListener {
+            if (AdSkipService.requestDisableSelf()) {
+                Toast.makeText(this, R.string.service_stopped_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, R.string.toast_service_not_running, Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<Button>(R.id.btnEmailFeedback).setOnClickListener { openEmailFeedback() }
+        findViewById<Button>(R.id.btnGitHubIssue).setOnClickListener { openGitHubIssuePage() }
         // 一键生成截图反馈：与红果内悬浮反馈点同一流程，界面里随时可触发
         findViewById<Button>(R.id.btnQuickReport).setOnClickListener {
             when {
@@ -329,13 +353,23 @@ class MainActivity : AppCompatActivity() {
                     }.collect { renderService() }
                 }
                 launch {
+                    AdSkipService.todaySkipCount.collect {
+                        val savedToday = if (AdSkipService.running.value) it else Prefs.getTodaySkipCount(this@MainActivity)
+                        todayCountText.textSize = when (savedToday.toString().length) {
+                            in 1..3 -> 48f
+                            in 4..5 -> 34f
+                            else -> 24f
+                        }
+                        todayCountAnimator?.cancel()
+                        todayCountAnimator = MotionEffects.animateCount(todayCountText, displayedTodayCount, savedToday) { v ->
+                            getString(R.string.count_text, v)
+                        }
+                        displayedTodayCount = savedToday
+                    }
+                }
+                launch {
                     AdSkipService.skipCount.collect {
                         val savedCount = if (AdSkipService.running.value) it else Prefs.getSkipCount(this@MainActivity)
-                        countText.textSize = when (savedCount.toString().length) {
-                            in 1..3 -> 54f
-                            in 4..5 -> 34f
-                            else -> 23f
-                        }
                         countAnimator?.cancel()
                         countAnimator = MotionEffects.animateCount(countText, displayedCount, savedCount) { v ->
                             getString(R.string.count_text, v)
@@ -464,6 +498,42 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun openEmailFeedback() {
+        val recentLogs = AdSkipService.logs.value.takeLast(30).reversed().joinToString("\n")
+        val body = buildString {
+            appendLine("版本：v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE}")
+            appendLine("问题描述：（请在此补充）")
+            if (recentLogs.isNotBlank()) {
+                appendLine()
+                appendLine("-- 最近运行日志 --")
+                appendLine(recentLogs)
+            }
+        }
+        runCatching {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("feedback", body))
+        }
+        val intent = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${GitHubReleases.FEEDBACK_EMAIL}")).apply {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(GitHubReleases.FEEDBACK_EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, "[红果轻跳反馈] v${BuildConfig.VERSION_NAME}")
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.feedback_no_email_app, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openGitHubIssuePage() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GitHubReleases.ISSUES_URL)))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.update_no_browser, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openRepository() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GitHubReleases.REPO_URL)))
@@ -567,6 +637,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         countAnimator?.cancel()
+        todayCountAnimator?.cancel()
         heroFloat?.stop()
         disclaimerDialog?.dismiss()
         super.onDestroy()

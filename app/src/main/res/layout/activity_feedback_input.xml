@@ -93,28 +93,45 @@
             android:maxLines="5"
             android:minLines="2" />
 
-        <LinearLayout
+        <Button
+            android:id="@+id/btnFeedbackEmail"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:gravity="end"
+            android:text="@string/feedback_submit_email" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnFeedbackCancel"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
+                android:id="@+id/btnFeedbackGitHub"
+                style="@style/OutlineButton"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
-                android:text="@string/feedback_input_cancel" />
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="@string/feedback_submit_github" />
 
             <Button
                 android:id="@+id/btnFeedbackSubmit"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:textStyle="bold"
-                android:layout_width="wrap_content"
+                style="@style/OutlineButton"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:text="@string/feedback_input_submit" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btnFeedbackCancel"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:text="@string/feedback_input_cancel" />
     </LinearLayout>
 </ScrollView>

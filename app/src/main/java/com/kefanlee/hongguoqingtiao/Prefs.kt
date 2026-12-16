@@ -20,6 +20,8 @@ object Prefs {
     private const val KEY_DELAY = "extra_delay_ms"
     private const val KEY_FALLBACK = "fallback_wait_ms"
     private const val KEY_COUNT = "skip_count"
+    private const val KEY_TODAY_COUNT = "today_skip_count"
+    private const val KEY_TODAY_DATE = "today_skip_date"
     private const val KEY_FB_BTN = "feedback_button"
     private const val KEY_FB_Y = "feedback_btn_y"
     private const val KEY_VISUAL_FALLBACK = "visual_ad_fallback"
@@ -55,6 +57,23 @@ object Prefs {
     fun getSkipCount(ctx: Context) = sp(ctx).getInt(KEY_COUNT, 0)
 
     fun setSkipCount(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_COUNT, v).apply()
+
+    private fun todayKey(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    /** 今日跳过次数（按本地日期自动归零） */
+    fun getTodaySkipCount(ctx: Context): Int {
+        val p = sp(ctx)
+        return if (p.getString(KEY_TODAY_DATE, null) == todayKey()) p.getInt(KEY_TODAY_COUNT, 0) else 0
+    }
+
+    fun incrementTodaySkipCount(ctx: Context): Int {
+        val today = todayKey()
+        val p = sp(ctx)
+        val next = if (p.getString(KEY_TODAY_DATE, null) == today) p.getInt(KEY_TODAY_COUNT, 0) + 1 else 1
+        p.edit().putString(KEY_TODAY_DATE, today).putInt(KEY_TODAY_COUNT, next).apply()
+        return next
+    }
 
     /** 一键反馈悬浮按钮开关（仅在红果前台时显示） */
     fun isFeedbackButtonEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_FB_BTN, false)

@@ -44,10 +44,33 @@ class FeedbackInputActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<Button>(R.id.btnFeedbackEmail).setOnClickListener {
+            handled = true
+            if (!AdSkipService.submitPendingFeedback(
+                    this, reportId, edit.text?.toString() ?: "", AdSkipService.FeedbackChannel.EMAIL
+                )
+            ) {
+                Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
+            }
+            finish()
+        }
+        findViewById<Button>(R.id.btnFeedbackGitHub).setOnClickListener {
+            handled = true
+            if (!AdSkipService.submitPendingFeedback(
+                    this, reportId, edit.text?.toString() ?: "", AdSkipService.FeedbackChannel.GITHUB_ISSUE
+                )
+            ) {
+                Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
+            }
+            finish()
+        }
         val submit = findViewById<Button>(R.id.btnFeedbackSubmit)
         submit.setOnClickListener {
             handled = true
-            if (!AdSkipService.submitPendingFeedback(this, reportId, edit.text?.toString() ?: "")) {
+            if (!AdSkipService.submitPendingFeedback(
+                    this, reportId, edit.text?.toString() ?: "", AdSkipService.FeedbackChannel.SHARE
+                )
+            ) {
                 Toast.makeText(this, R.string.feedback_error, Toast.LENGTH_LONG).show()
             }
             finish()
