@@ -239,7 +239,6 @@ class MainActivity : AppCompatActivity() {
         val openRepo = View.OnClickListener { openRepository() }
         findViewById<View>(R.id.btnHomeRepo).setOnClickListener(openRepo)
         findViewById<View>(R.id.btnRepo).setOnClickListener(openRepo)
-        findViewById<View>(R.id.repoNoticeBox).setOnClickListener(openRepo)
         findViewById<View>(R.id.homeFooter).setOnClickListener {
             showDisclaimerDialog(mandatory = false)
         }
@@ -263,9 +262,35 @@ class MainActivity : AppCompatActivity() {
             if (AdSkipService.running.value) openAccessibility() else openTargetApp()
         }
 
+        val feedbackAlphaBox = findViewById<View>(R.id.feedbackAlphaBox)
+        val feedbackAlphaBar = findViewById<SeekBar>(R.id.feedbackAlphaBar)
+        val feedbackAlphaLabel = findViewById<TextView>(R.id.feedbackAlphaLabel)
+        fun renderFeedbackAlphaState(enabled: Boolean) {
+            feedbackAlphaBar.isEnabled = enabled
+            feedbackAlphaBox.alpha = if (enabled) 1f else 0.42f
+        }
+        val initialAlpha = Prefs.getFeedbackBtnAlphaPercent(this)
+        feedbackAlphaBar.progress = (initialAlpha / 5).coerceIn(0, 20)
+        feedbackAlphaLabel.text = getString(R.string.feedback_alpha_value, initialAlpha)
+        feedbackAlphaBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                val pct = progress * 5
+                feedbackAlphaLabel.text = getString(R.string.feedback_alpha_value, pct)
+                if (fromUser) {
+                    Prefs.setFeedbackBtnAlphaPercent(this@MainActivity, pct)
+                    AdSkipService.updateFeedbackAlpha(this@MainActivity)
+                }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
+
         switchFeedback.isChecked = Prefs.isFeedbackButtonEnabled(this)
-        switchFeedback.setOnCheckedChangeListener { _, checked ->
+        renderFeedbackAlphaState(switchFeedback.isChecked)
+        switchFeedback.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
             Prefs.setFeedbackButtonEnabled(this, checked)
+            renderFeedbackAlphaState(checked)
         }
 
         switchFastSkip.isChecked = Prefs.isFastSkipEnabled(this)

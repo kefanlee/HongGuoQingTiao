@@ -134,6 +134,11 @@ class AdSkipService : AccessibilityService() {
             return true
         }
 
+        /** 实时更新反馈悬浮球整体透明度 */
+        fun updateFeedbackAlpha(ctx: Context) {
+            instance?.feedbackOverlay?.restoreAlpha(ctx)
+        }
+
         /** 从主界面手动触发一次上滑，用于验证手势在当前设备上是否有效 */
         fun requestTestSwipe(): Boolean {
             val svc = instance ?: return false
@@ -722,7 +727,7 @@ class AdSkipService : AccessibilityService() {
         mainHandler.postDelayed({
             if (capturing == id) {
                 capturing = null
-                feedbackOverlay.setAlpha(1f)
+                feedbackOverlay.restoreAlpha(this)
                 appendLog("反馈抓取超时，已取消")
             }
         }, 6000L)
@@ -793,7 +798,7 @@ class AdSkipService : AccessibilityService() {
         }
         capturing = null
         pending = PendingFeedback(id, bmp, lastScan, dumpVisibleTexts(40))
-        feedbackOverlay.setAlpha(1f)
+        feedbackOverlay.restoreAlpha(this)
         mainHandler.postDelayed(expireFeedback, 5 * 60 * 1000L)
         try {
             startActivity(

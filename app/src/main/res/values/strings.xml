@@ -132,7 +132,7 @@
     <string name="fallback_literal">0.3 秒</string>
     <string name="targets_literal">红果短剧、红果免费漫剧</string>
 
-    <string name="version_label">红果轻跳 v%1$s · kefanlee</string>
+    <string name="version_label">红果轻跳 v%1$s</string>
     <string name="status_paused">自动上滑已暂停</string>
     <string name="nav_home">首页</string>
     <string name="nav_rules">规则</string>
@@ -152,6 +152,9 @@
     <string name="timing_title">上滑时机</string>
     <string name="targets_title">监测应用</string>
     <string name="feedback_detail">仅在红果内显示，轻点即可反馈当前广告。</string>
+    <string name="feedback_alpha_title">悬浮球透明度</string>
+    <string name="feedback_alpha_value">%1$d%%</string>
+    <string name="feedback_alpha_literal">45%</string>
     <string name="local_detail">反馈自动附带当前截图、页面文字与运行日志，支持邮件、GitHub 或分享给好友。</string>
     <string name="log_empty">暂无运行记录</string>
     <string name="share_feedback">分享反馈</string>

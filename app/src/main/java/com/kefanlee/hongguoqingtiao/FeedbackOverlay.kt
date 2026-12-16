@@ -47,6 +47,12 @@ class FeedbackOverlay {
         mainHandler.post { view?.alpha = alpha }
     }
 
+    /** 恢复为用户配置的整体透明度 */
+    fun restoreAlpha(ctx: Context) {
+        val target = Prefs.getFeedbackBtnAlphaPercent(ctx) / 100f
+        mainHandler.post { view?.alpha = target }
+    }
+
     fun release() {
         shown = false
         mainHandler.post { detach() }
@@ -59,14 +65,15 @@ class FeedbackOverlay {
             val size = dp(svc, 30)
             val v = TextView(svc).apply {
                 text = "反"
-                setTextColor(0xCCFFFFFF.toInt())
+                setTextColor(0xFFFFFFFF.toInt())
                 textSize = 11f
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(0xB6D32840.toInt())
+                    setColor(0x38FFFFFF)
+                    setStroke(dp(svc, 1).coerceAtLeast(1), 0xE6FFFFFF.toInt())
                 }
-                alpha = 0.85f
+                alpha = Prefs.getFeedbackBtnAlphaPercent(svc) / 100f
             }
             val dm = svc.resources.displayMetrics
             val p = WindowManager.LayoutParams(

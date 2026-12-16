@@ -1,26 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 一键反馈·描述输入页（对话框样式）：快捷短语 + 自由输入，截图已在后台缓存 -->
+<!-- 一键反馈·描述输入页（对话框样式）：快捷标签 + 补充说明，截图与日志已在后台缓存 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:padding="20dp">
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="22dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/feedback_input_title"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+        <LinearLayout
+            style="@style/Row"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/feedback_input_title"
+                android:textColor="@color/ink"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnFeedbackCancel"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:text="@string/feedback_input_cancel"
+                android:textColor="@color/muted" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
             android:text="@string/feedback_input_hint"
             android:textColor="@color/muted"
             android:textSize="13sp" />
@@ -28,28 +47,32 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/chipNoSkip"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/OutlineButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="@string/feedback_chip_no_skip"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/chipWrongSwipe"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/OutlineButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="@string/feedback_chip_wrong_swipe"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -58,25 +81,29 @@
             android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/chipAccSwipe"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/OutlineButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="@string/feedback_chip_acc_swipe"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/chipStuck"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/OutlineButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="@string/feedback_chip_stuck"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
         </LinearLayout>
 
         <EditText
@@ -84,20 +111,23 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:gravity="top"
-            android:padding="12dp"
             android:background="@drawable/bg_log"
+            android:gravity="top"
             android:hint="@string/feedback_input_edit_hint"
             android:importantForAutofill="no"
             android:inputType="textMultiLine"
             android:maxLines="5"
-            android:minLines="2" />
+            android:minLines="3"
+            android:padding="14dp"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/muted"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btnFeedbackEmail"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="18dp"
             android:text="@string/feedback_submit_email" />
 
         <LinearLayout
@@ -108,30 +138,15 @@
 
             <Button
                 android:id="@+id/btnFeedbackGitHub"
-                style="@style/OutlineButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                style="@style/PairButton"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1"
                 android:text="@string/feedback_submit_github" />
 
             <Button
                 android:id="@+id/btnFeedbackSubmit"
-                style="@style/OutlineButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                style="@style/PairButton"
                 android:layout_marginStart="6dp"
-                android:layout_weight="1"
                 android:text="@string/feedback_input_submit" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btnFeedbackCancel"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="4dp"
-            android:text="@string/feedback_input_cancel" />
     </LinearLayout>
 </ScrollView>

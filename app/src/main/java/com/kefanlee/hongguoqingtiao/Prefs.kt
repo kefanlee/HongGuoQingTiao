@@ -24,6 +24,7 @@ object Prefs {
     private const val KEY_TODAY_DATE = "today_skip_date"
     private const val KEY_FB_BTN = "feedback_button"
     private const val KEY_FB_Y = "feedback_btn_y"
+    private const val KEY_FB_ALPHA = "feedback_btn_alpha"
     private const val KEY_VISUAL_FALLBACK = "visual_ad_fallback"
     private const val KEY_FAST_SKIP = "fast_skip"
     private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
@@ -86,6 +87,13 @@ object Prefs {
 
     fun setFeedbackBtnYPercent(ctx: Context, v: Int) =
         sp(ctx).edit().putInt(KEY_FB_Y, v.coerceIn(2, 96)).apply()
+
+    /** 反馈悬浮球整体透明度百分比（0..100，默认 45% 减少刷剧遮挡） */
+    fun getFeedbackBtnAlphaPercent(ctx: Context) =
+        sp(ctx).getInt(KEY_FB_ALPHA, 45).coerceIn(0, 100)
+
+    fun setFeedbackBtnAlphaPercent(ctx: Context, v: Int) =
+        sp(ctx).edit().putInt(KEY_FB_ALPHA, v.coerceIn(0, 100)).apply()
 
     /** 画面型广告兜底：屏幕几乎读不到文字时自动尝试上滑（默认开启，可在设置中关闭） */
     fun isVisualAdFallbackEnabled(ctx: Context) =

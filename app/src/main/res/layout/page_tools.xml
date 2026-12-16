@@ -13,6 +13,22 @@
                 android:id="@+id/switchFeedback" style="@style/Toggle"
                 android:text="@string/switch_feedback" />
             <TextView style="@style/Detail" android:text="@string/feedback_detail" />
+            <LinearLayout android:id="@+id/feedbackAlphaBox"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:layout_marginTop="10dp">
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Detail"
+                        android:layout_width="0dp" android:layout_weight="1"
+                        android:text="@string/feedback_alpha_title" android:textSize="14sp" android:textColor="@color/ink" />
+                    <TextView android:id="@+id/feedbackAlphaLabel" style="@style/Label"
+                        android:layout_width="wrap_content" android:layout_marginStart="8dp"
+                        android:text="@string/feedback_alpha_literal" android:textSize="14sp" android:textColor="@color/accent" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/feedbackAlphaBar"
+                    android:layout_width="match_parent" android:layout_height="44dp"
+                    android:contentDescription="@string/feedback_alpha_title"
+                    android:saveEnabled="false" android:max="20" />
+            </LinearLayout>
             <View style="@style/Divider" />
             <TextView style="@style/Detail"
                 android:text="@string/local_detail" />
@@ -49,18 +65,6 @@
 
         <LinearLayout style="@style/Panel">
             <TextView android:id="@+id/version" style="@style/Label.Section" />
-            <LinearLayout android:id="@+id/repoNoticeBox"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:background="@drawable/bg_log"
-                android:padding="14dp" android:layout_marginBottom="10dp">
-                <TextView style="@style/Label" android:text="@string/repo_banner_title"
-                    android:textSize="14sp" android:textColor="@color/accent" />
-                <TextView style="@style/Detail" android:layout_marginTop="4dp"
-                    android:text="@string/repo_banner_body" android:textColor="@color/ink" />
-                <TextView android:id="@+id/repoUrlText" style="@style/Detail"
-                    android:layout_marginTop="6dp" android:text="@string/repo_url_display"
-                    android:textColor="@color/accent" android:textStyle="bold" />
-            </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchAutoUpdate" style="@style/Toggle"
                 android:text="@string/switch_auto_update" />
@@ -74,17 +78,22 @@
                     android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                     android:layout_marginStart="5dp" android:text="@string/btn_releases" />
             </LinearLayout>
-            <LinearLayout style="@style/Row" android:gravity="center" android:layout_marginTop="6dp">
-                <Button android:id="@+id/btnRepo" style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/btn_repo" android:textColor="@color/accent" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="·" android:textColor="@color/muted" android:paddingHorizontal="4dp" />
-                <Button android:id="@+id/btnDisclaimer" style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/btn_disclaimer" android:textColor="@color/muted" />
-            </LinearLayout>
         </LinearLayout>
+
+        <LinearLayout style="@style/Row" android:gravity="center" android:layout_marginTop="10dp">
+            <Button android:id="@+id/btnRepo" style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/btn_repo" android:textColor="@color/accent" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="·" android:textColor="@color/muted" android:paddingHorizontal="4dp" />
+            <Button android:id="@+id/btnDisclaimer" style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/btn_disclaimer" android:textColor="@color/muted" />
+        </LinearLayout>
+
+        <TextView style="@style/Detail"
+            android:layout_marginTop="0dp" android:gravity="center"
+            android:text="@string/study_only_footer" android:textSize="12sp" />
 
     </LinearLayout>
 </ScrollView>
