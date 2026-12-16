@@ -77,9 +77,9 @@ class SkipDecisionTest {
         val chipPlanner = SkipPlanner()
         // Even if manual waitMs=3000 & delayMs=500, fast mode ignores them and swipes immediately (0ms).
         assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2000L, true, 3000, 500, fast = true).action)
-        // Post-swipe cooldown (650ms) prevents double/triple swiping into the next video.
-        assertEquals(null, chipPlanner.next(chip, 2600L, true, 3000, 500, fast = true).action)
-        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2650L, true, 3000, 500, fast = true).action)
+        // Post-swipe cooldown (520ms) prevents double/triple swiping into the next video.
+        assertEquals(null, chipPlanner.next(chip, 2500L, true, 3000, 500, fast = true).action)
+        assertEquals(SkipPlanner.Action.SWIPE, chipPlanner.next(chip, 2520L, true, 3000, 500, fast = true).action)
     }
 
     @Test fun gameAdAndUnlockHintStillSwipeEvenWhenLingeringProgramNodeExists() {

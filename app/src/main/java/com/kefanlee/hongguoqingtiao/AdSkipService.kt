@@ -109,7 +109,7 @@ class AdSkipService : AccessibilityService() {
         private const val FAST_POLL_INTERVAL_MS = 45L
         private const val MIN_SCAN_GAP_MS = 100L
         private const val FAST_MIN_SCAN_GAP_MS = 12L
-        private const val WINDOW_NODE_LIMIT = 600
+        private const val WINDOW_NODE_LIMIT = 1000
 
         const val MAX_LOG_ENTRIES = 100
 
@@ -207,7 +207,7 @@ class AdSkipService : AccessibilityService() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val tsFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val tsFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
 
     private val planner = SkipPlanner()
     private var lastSheetLikely = false
