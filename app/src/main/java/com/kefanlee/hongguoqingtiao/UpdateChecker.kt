@@ -8,9 +8,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -228,7 +232,11 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
 
     private fun confirm(release: GitHubReleases.Release) {
         val subtitle = activity.getString(R.string.update_detail_short, BuildConfig.VERSION_NAME, release.version)
-        val notes = release.notes.ifBlank { activity.getString(R.string.update_detail, BuildConfig.VERSION_NAME) }
+        val notes: CharSequence = release.notes
+            .takeIf { it.isNotBlank() }
+            ?.let { formatReleaseNotes(it, release.version) }
+            ?.takeIf { it.isNotBlank() }
+            ?: activity.getString(R.string.update_detail, BuildConfig.VERSION_NAME)
         SheetDialogs.show(
             context = activity,
             title = activity.getString(R.string.update_available_fmt, release.version),
@@ -349,4 +357,56 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
     }
 
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private val HEADING_REGEX = Regex("""^#{1,6}\s+(.+)$""")
+        private val BULLET_REGEX = Regex("""^\s*[-*•]\s+(.+)$""")
+        private val LINK_REGEX = Regex("""\[([^\]]+)\]\([^)]+\)""")
+        private val BOLD_REGEX = Regex("""\*\*([^*]+)\*\*""")
+
+        /** 将 GitHub Release 的 Markdown 日志整理为干净的原生富文本（去 # / ** / ` 等原始符号）。 */
+        internal fun formatReleaseNotes(raw: String, version: String = ""): CharSequence {
+            val out = SpannableStringBuilder()
+            val lines = raw.replace("\r\n", "\n").lines()
+            var skippedTopTitle = false
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) continue
+                val heading = HEADING_REGEX.matchEntire(trimmed)?.groupValues?.get(1)?.trim()
+                if (heading != null) {
+                    if (!skippedTopTitle && out.isEmpty() && version.isNotEmpty() && heading.contains(version)) {
+                        skippedTopTitle = true
+                        continue
+                    }
+                    if (out.isNotEmpty()) out.append("\n\n")
+                    val start = out.length
+                    appendInlineMarkdown(out, heading)
+                    out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    continue
+                }
+                if (out.isNotEmpty()) out.append('\n')
+                val bullet = BULLET_REGEX.matchEntire(trimmed)?.groupValues?.get(1)
+                if (bullet != null) {
+                    out.append("• ")
+                    appendInlineMarkdown(out, bullet)
+                } else {
+                    appendInlineMarkdown(out, trimmed)
+                }
+            }
+            return out
+        }
+
+        private fun appendInlineMarkdown(out: SpannableStringBuilder, text: String) {
+            val cleaned = LINK_REGEX.replace(text, "$1").replace("`", "")
+            var cursor = 0
+            for (match in BOLD_REGEX.findAll(cleaned)) {
+                if (match.range.first > cursor) out.append(cleaned, cursor, match.range.first)
+                val start = out.length
+                out.append(match.groupValues[1])
+                out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                cursor = match.range.last + 1
+            }
+            if (cursor < cleaned.length) out.append(cleaned, cursor, cleaned.length)
+        }
+    }
 }

@@ -91,4 +91,23 @@ class GitHubReleasesTest {
             }
         }
     }
+
+    @Test fun releaseNotesMarkdownRendersCleanlyWithoutRawSyntax() {
+        val raw = """
+            ## 红果轻跳 v1.0.23
+
+            ### 修复与优化
+            - **支持离线缓存**：移除断网限制，识别 `ImageView` 图标。
+            - 详情见 [发布说明](https://example.com)
+        """.trimIndent()
+        val rendered = UpdateChecker.formatReleaseNotes(raw, "1.0.23").toString()
+        assertFalse(rendered.contains("##"))
+        assertFalse(rendered.contains("**"))
+        assertFalse(rendered.contains("`"))
+        assertFalse(rendered.contains("https://example.com"))
+        assertFalse(rendered.contains("红果轻跳 v1.0.23"))
+        assertTrue(rendered.contains("修复与优化"))
+        assertTrue(rendered.contains("• 支持离线缓存：移除断网限制，识别 ImageView 图标。"))
+        assertTrue(rendered.contains("• 详情见 发布说明"))
+    }
 }
