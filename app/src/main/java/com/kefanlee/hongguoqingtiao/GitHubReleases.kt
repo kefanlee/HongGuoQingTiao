@@ -21,6 +21,11 @@ internal object GitHubReleases {
     const val PAGE = "$REPO_URL/releases"
     const val APK_PATH = "update/HongGuoQingTiao.apk"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val CDN_BASE = "https://fastly.jsdelivr.net/gh/$REPO@main"
+    private val DOWNLOAD_MIRRORS = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/"
+    )
     private const val MAX_SIZE = 128L * 1024 * 1024
 
     data class Release(val version: String, val notes: String, val url: String, val size: Long, val digest: String?)
@@ -80,11 +85,48 @@ internal object GitHubReleases {
         }
     }
 
-    suspend fun latest(): Release? = request(API) { connection ->
+    suspend fun latest(): Release? {
+        // 1. 优先官方 GitHub Releases API
+        runCatching { latestFromApi() }.onSuccess { return it }
+        // 2. 绕过 API 60次/小时限流：读取 releases/latest 重定向标签
+        runCatching { latestFromRedirect() }.getOrNull()?.let { return it }
+        // 3. 国内直连兜底：经 jsDelivr CDN 读取 main 分支最新版本号与发布说明
+        return latestFromCdn()
+    }
+
+    private suspend fun latestFromApi(): Release? = request(API) { connection ->
         connection.setRequestProperty("Accept", "application/vnd.github+json")
         if (connection.responseCode == 404) return@request null
         check(connection.responseCode == 200)
         connection.inputStream.bufferedReader().use { parse(it.readText()) }
+    }
+
+    private suspend fun latestFromRedirect(): Release? = request("$PAGE/latest") { connection ->
+        connection.instanceFollowRedirects = false
+        val location = connection.getHeaderField("Location") ?: return@request null
+        val tag = Regex("""/releases/tag/(v[0-9]+[.][0-9]+[.][0-9]+)$""").find(location)?.groupValues?.get(1)
+            ?: return@request null
+        buildFallbackRelease(tag)
+    }
+
+    private suspend fun latestFromCdn(): Release? = request("$CDN_BASE/app/build.gradle.kts") { connection ->
+        check(connection.responseCode == 200)
+        val gradle = connection.inputStream.bufferedReader().use { it.readText() }
+        val version = Regex("""versionName\s*=\s*"([0-9]+[.][0-9]+[.][0-9]+)"""").find(gradle)?.groupValues?.get(1)
+            ?: return@request null
+        buildFallbackRelease("v$version")
+    }
+
+    private suspend fun buildFallbackRelease(tag: String): Release {
+        val version = tag.removePrefix("v")
+        val notes = runCatching {
+            request("$CDN_BASE/docs/releases/$tag.md") { c ->
+                if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText().trim().take(1200) }
+                else ""
+            }
+        }.getOrDefault("")
+        val url = "$PAGE/download/$tag/HongGuoQingTiao-$version.apk"
+        return Release(version, notes, url, size = -1L, digest = null)
     }
 
     suspend fun download(
@@ -93,49 +135,62 @@ internal object GitHubReleases {
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): File {
         val directory = File(ctx.cacheDir, "update").apply { mkdirs() }
-        val temp = File.createTempFile("qingtiao-", ".apk", directory)
-        try {
-            request(release.url) { connection ->
-                check(connection.responseCode == 200 && connection.url.protocol == "https")
-                connection.inputStream.use { copyChecked(it, temp, release, onProgress) }
+        val candidates = listOf(release.url) + DOWNLOAD_MIRRORS.map { it + release.url }
+        var lastError: Exception? = null
+        for (targetUrl in candidates) {
+            val temp = File.createTempFile("qingtiao-", ".apk", directory)
+            try {
+                request(targetUrl) { connection ->
+                    check(connection.responseCode == 200 && connection.url.protocol == "https")
+                    val knownSize = if (release.size > 0) release.size else connection.contentLengthLong
+                    connection.inputStream.use { copyChecked(it, temp, release, onProgress, knownSize) }
+                }
+                currentCoroutineContext().ensureActive()
+                verifyApk(ctx, temp, release.version)
+                val destination = File(ctx.cacheDir, APK_PATH)
+                check(temp.renameTo(destination))
+                return destination
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                temp.delete()
             }
-            currentCoroutineContext().ensureActive()
-            verifyApk(ctx, temp, release.version)
-            val destination = File(ctx.cacheDir, APK_PATH)
-            check(temp.renameTo(destination))
-            return destination
-        } finally {
-            temp.delete()
         }
+        throw lastError ?: IllegalStateException("Download failed")
     }
 
     internal suspend fun copyChecked(
         input: InputStream,
         temp: File,
         release: Release,
-        onProgress: (Long, Long) -> Unit = { _, _ -> }
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        expectedSize: Long = release.size
     ) {
         val hash = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(32 * 1024)
         var total = 0L
         var lastNotify = 0L
+        val limit = if (release.size > 0) release.size else MAX_SIZE
         temp.outputStream().use { out ->
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                check(total <= release.size)
+                check(total <= limit)
                 hash.update(buffer, 0, count)
                 out.write(buffer, 0, count)
                 val now = System.nanoTime()
-                if (total == release.size || now - lastNotify >= 80_000_000L) {
+                if ((expectedSize > 0 && total == expectedSize) || now - lastNotify >= 80_000_000L) {
                     lastNotify = now
-                    onProgress(total, release.size)
+                    onProgress(total, expectedSize)
                 }
             }
         }
-        check(total == release.size)
+        check(total > 0)
+        if (release.size > 0) check(total == release.size)
         release.digest?.let { expected ->
             check(hash.digest().joinToString("") { "%02x".format(it) } == expected)
         }
