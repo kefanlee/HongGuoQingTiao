@@ -8,8 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -221,7 +219,6 @@ class AdSkipService : AccessibilityService() {
     private val planner = SkipPlanner()
     private var lastSheetLikely = false
     private var activeFrame: Rect? = null
-    private var offlineLogged = false      // 断网提示只记一次，避免日志刷屏
     private var lastScan: ScanResult? = null          // 最近一轮扫描结果（反馈用）
     private var lastForegroundPackage: String? = null // 最近一次前台包名（反馈用）
     private val feedbackOverlay = FeedbackOverlay()
@@ -229,7 +226,9 @@ class AdSkipService : AccessibilityService() {
         val id: Long,
         val shot: Bitmap?,
         val scan: ScanResult?,
-        val texts: List<String>
+        val texts: List<String>,
+        val foregroundPkg: String?,
+        val serviceState: State
     )
 
     private var capturing: Long? = null
@@ -241,8 +240,6 @@ class AdSkipService : AccessibilityService() {
     }
     private var scheduledAt = Long.MAX_VALUE
     private var lastScanAt = -MIN_SCAN_GAP_MS
-    private var cachedOnline = true
-    private var lastOnlineCheckAt = -3000L
     @Volatile
     private var updateChecking = false
 
@@ -329,21 +326,9 @@ class AdSkipService : AccessibilityService() {
 
     // ------------------------------------------------------------------ 扫描
 
-    /** 设备当前是否能上网（断网时暂停一切识别与滑动，避免误翻页；2 秒缓存降低高频扫描开销） */
-    private fun isOnline(): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastOnlineCheckAt in 0L until 2000L) return cachedOnline
-        lastOnlineCheckAt = now
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return true.also { cachedOnline = true }
-        val nw = cm.activeNetwork ?: return false.also { cachedOnline = false }
-        val caps = cm.getNetworkCapabilities(nw) ?: return false.also { cachedOnline = false }
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED).also { cachedOnline = it }
-    }
-
     private fun scanOnce() {
         val root = rootInActiveWindow
         val pkg = root?.packageName?.toString()
-        val offline = !isOnline()
         val targets = Prefs.getTargetPackages(this)
         val inTarget = pkg != null && pkg in targets
         if (lastForegroundPackage != pkg) {
@@ -351,12 +336,8 @@ class AdSkipService : AccessibilityService() {
             lastScan = null
         }
         lastForegroundPackage = pkg
-        feedbackOverlay.setVisible(this, !offline && inTarget)
-        if (offlineLogged != offline) {
-            offlineLogged = offline
-            appendLog(if (offline) "网络已断开，自动跳过暂停" else "网络已恢复，继续监测")
-        }
-        if (offline || !inTarget || !Prefs.isDisclaimerAccepted(this) || !Prefs.isAutoSwipeEnabled(this)) {
+        feedbackOverlay.setVisible(this, inTarget)
+        if (!inTarget || !Prefs.isDisclaimerAccepted(this) || !Prefs.isAutoSwipeEnabled(this)) {
             // 切换应用、未同意免责声明或暂停时立即丢弃之前累计的确认时间。
             planner.reset()
             activeFrame = null
@@ -666,13 +647,14 @@ class AdSkipService : AccessibilityService() {
         return frame.contains(r.centerX(), r.centerY())
     }
 
-    /** 插播广告的「广告」角标固定在窗口右上角区域（顶部 30%、右半屏） */
+    /** 插播广告的「广告」角标（顶部 30% 的右上角或左上角区域） */
     private fun isInAdChipCorner(node: AccessibilityNodeInfo, frame: Rect): Boolean {
         if (frame.width() <= 0 || frame.height() <= 0) return true
         val r = Rect()
         node.getBoundsInScreen(r)
         if (r.isEmpty) return false
-        return r.top <= frame.top + frame.height() * 0.30f && r.left >= frame.left + frame.width() * 0.50f
+        return r.top <= frame.top + frame.height() * 0.30f &&
+            (r.left >= frame.left + frame.width() * 0.50f || r.right <= frame.left + frame.width() * 0.35f)
     }
 
     /** 推荐流信息流广告的「广告」标签（左下区域，宽松适配不同屏幕比例） */
@@ -874,7 +856,7 @@ class AdSkipService : AccessibilityService() {
             return
         }
         capturing = null
-        pending = PendingFeedback(id, bmp, lastScan, dumpVisibleTexts(40))
+        pending = PendingFeedback(id, bmp, lastScan, dumpVisibleTexts(40), lastForegroundPackage, state.value)
         feedbackOverlay.restoreAlpha(this)
         mainHandler.postDelayed(expireFeedback, 5 * 60 * 1000L)
         try {
@@ -895,7 +877,7 @@ class AdSkipService : AccessibilityService() {
         val report = pending ?: return
         clearPending()
         appendLog("已确认生成反馈")
-        finishReport(host, report.shot, note.trim(), report.scan, report.texts, channel)
+        finishReport(host, report, note.trim(), channel)
     }
 
     private fun clearPending() {
@@ -905,16 +887,15 @@ class AdSkipService : AccessibilityService() {
 
     private fun finishReport(
         host: android.app.Activity,
-        bmp: Bitmap?,
+        report: PendingFeedback,
         note: String,
-        scanSnapshot: ScanResult?,
-        screenTexts: List<String>,
         channel: FeedbackChannel
     ) {
+        val bmp = report.shot
         try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val dir = File(cacheDir, "feedback").apply { mkdirs() }
-            val reportText = buildReportText(note, scanSnapshot, screenTexts)
+            val reportText = buildReportText(note, report)
             val txtFile = File(dir, "feedback_$ts.txt")
             txtFile.writeText(reportText)
             var imgFile: File? = null
@@ -1030,7 +1011,9 @@ class AdSkipService : AccessibilityService() {
     /**
      * 生成反馈文本：用户描述 + 设备信息 + 识别快照 + 屏幕可见文字 + 最近日志。
      */
-    private fun buildReportText(note: String, scanSnapshot: ScanResult?, screenTexts: List<String>): String {
+    private fun buildReportText(note: String, report: PendingFeedback): String {
+        val scanSnapshot = report.scan
+        val screenTexts = report.texts
         val sb = StringBuilder()
         sb.appendLine("== 红果轻跳 · 问题反馈 ==")
         sb.appendLine("用户描述: ${if (note.isEmpty()) "（未填写）" else note}")
@@ -1040,10 +1023,10 @@ class AdSkipService : AccessibilityService() {
         sb.appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         val dm = resources.displayMetrics
         sb.appendLine("屏幕: ${dm.widthPixels}x${dm.heightPixels} ${if (dm.heightPixels >= dm.widthPixels) "竖屏" else "横屏"}")
-        sb.appendLine("前台应用: ${lastForegroundPackage ?: "?"}")
+        sb.appendLine("前台应用: ${report.foregroundPkg ?: lastForegroundPackage ?: "?"}")
         sb.appendLine("监测列表: ${Prefs.getTargetPackages(this).joinToString("、")}")
         sb.appendLine("画面兜底: ${if (Prefs.isVisualAdFallbackEnabled(this)) "开启" else "关闭"}")
-        sb.appendLine("当前模式: ${state.value} ｜ 本波尝试次数: ${planner.attempts} ｜ 累计跳过: ${skipCount.value}")
+        sb.appendLine("当前模式: ${report.serviceState} ｜ 本波尝试次数: ${planner.attempts} ｜ 累计跳过: ${skipCount.value}")
         // 用弹框前缓存的快照：提交时红果多半已转后台，lastScan 可能已被清空/覆盖
         val s = scanSnapshot
         if (s != null) {
@@ -1087,6 +1070,7 @@ class AdSkipService : AccessibilityService() {
                 rootInActiveWindow?.takeIf { it.packageName?.toString() in Prefs.getTargetPackages(this) }
                     ?.let { roots.add(it) }
             }
+            val classCounts = LinkedHashMap<String, Int>()
             for (r in roots) {
                 val frame = windowFrame(r, displayFrame())
                 val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1095,14 +1079,20 @@ class AdSkipService : AccessibilityService() {
                 while (queue.isNotEmpty() && visited < 900 && out.size < limit) {
                     val n = queue.removeFirst()
                     visited++
-                    val t = n.text?.toString() ?: n.contentDescription?.toString()
-                    if (!t.isNullOrBlank() && t.length <= 24 && isVisibleOnScreen(n, frame)) {
-                        out.add(t)
+                    if (isVisibleOnScreen(n, frame)) {
+                        val cls = n.className?.toString()?.substringAfterLast('.')
+                        if (cls != null) classCounts[cls] = (classCounts[cls] ?: 0) + 1
+                        val t = n.text?.toString() ?: n.contentDescription?.toString()
+                        if (!t.isNullOrBlank() && t.length <= 24) out.add(t)
                     }
                     for (i in 0 until n.childCount) {
                         n.getChild(i)?.let { queue.add(it) }
                     }
                 }
+            }
+            if (out.isEmpty() && classCounts.isNotEmpty()) {
+                val summary = classCounts.entries.take(8).joinToString(", ") { "${it.key}=${it.value}" }
+                out.add("[无文字节点，可见控件: $summary]")
             }
         } catch (_: Exception) {
         }

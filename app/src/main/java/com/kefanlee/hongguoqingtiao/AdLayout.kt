@@ -15,6 +15,7 @@ internal class AdLayout(private val frame: Rect) {
 
     private companion object {
         val NAV_TABS = setOf("首页", "剧场", "商城", "我的", "关注", "漫剧", "真人剧", "推荐", "短剧", "福利", "发现")
+        val TOP_CHROME_DESCS = setOf("返回", "更多", "关闭")
     }
 
     private var pager = false
@@ -54,7 +55,8 @@ internal class AdLayout(private val frame: Rect) {
         if (label != null) {
             val yRatio = (box.exactCenterY() - frame.top) / h
             val isOuterNav = label in NAV_TABS && (yRatio < 0.16f || yRatio > 0.86f)
-            if (isOuterNav) navTabCount++ else contentTextCount++
+            val isTopChrome = text == null && desc in TOP_CHROME_DESCS && yRatio < 0.18f
+            if (isOuterNav) navTabCount++ else if (!isTopChrome) contentTextCount++
         }
         val full = box.width() >= w * .80f && box.height() >= h * .65f
         if (full) {
@@ -68,13 +70,14 @@ internal class AdLayout(private val frame: Rect) {
                 name?.endsWith("SurfaceView") == true || name?.endsWith("VideoView") == true
             ) surfaceBottom = box.bottom
         }
-        if (name?.endsWith("ImageView") == true && leaf && id == null && text == null && desc == null) {
+        val iconView = name?.endsWith("ImageView") == true || name?.endsWith("ImageButton") == true
+        if (iconView && leaf && text == null && (desc == null || desc in TOP_CHROME_DESCS)) {
             val x = (box.exactCenterX() - frame.left) / w
             val y = (box.exactCenterY() - frame.top) / h
-            if (x in 0.22f..0.78f && y > .85f && box.height() <= h * .09f &&
+            if (desc == null && x in 0.22f..0.78f && y > .85f && box.height() <= h * .09f &&
                 box.width() <= w * .14f && box.width().toFloat() / box.height() in .45f..2.4f
             ) arrowTop = box.top
-            if (y < .23f && box.height() < h * .13f) {
+            if (y < .23f && box.height() < h * .13f && box.width() < w * .20f) {
                 if (x < .18f) leftIcon = true
                 if (x > .82f) rightIcon = true
             }
@@ -103,7 +106,12 @@ internal class AdLayout(private val frame: Rect) {
         if (!landscape && navTabCount >= 4 && contentTextCount == 0 && (surfaceBottom > 0 || pager)) {
             return Kind.FEED_PLAYABLE
         }
-        val bodyTexts = if (navTabCount >= 4) contentTextCount else textCount
+        val bodyTexts = if (navTabCount >= 4) contentTextCount else minOf(textCount, contentTextCount)
+        // 剧集/离线缓存播放器内嵌的自绘试玩小游戏：整屏 0 可读文字节点，仅顶栏左右图标或画布可见。
+        if (!landscape && bodyTexts == 0 && (surfaceBottom > 0 || pager)) {
+            if (leftIcon && rightIcon) return Kind.PLAYABLE
+            if ((live || web || hiddenEpisodes) && pager) return Kind.EMBEDDED
+        }
         if (bodyTexts > 5 || surfaceBottom == 0) return null
         val arrow = arrowTop >= surfaceBottom - frame.height() * .015f && arrowTop > 0
         if (arrow && live) return Kind.LIVE

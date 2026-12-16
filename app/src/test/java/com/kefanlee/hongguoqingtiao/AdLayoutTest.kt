@@ -231,4 +231,14 @@ class AdLayoutTest {
         )
         assertFalse(dramaWithDetail.promoAd)
     }
+
+    @Test fun cachedEpisodeTextlessPlayableGameWithTopIconsIsDetected() {
+        val cachedGame = scan(
+            stream(),
+            node("ImageView", Rect(36, 120, 110, 196), id = "back_btn").apply { contentDescription = "返回" },
+            node("ImageView", Rect(900, 120, 964, 196), id = "more_btn").apply { contentDescription = "更多" }
+        )
+        assertEquals(Kind.PLAYABLE, cachedGame.visualKind)
+        assertEquals(Action.SWIPE, planner.next(cachedGame, 0L, true, 300, 0, fast = true).action)
+    }
 }
