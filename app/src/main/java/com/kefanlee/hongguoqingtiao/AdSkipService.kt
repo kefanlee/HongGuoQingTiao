@@ -92,6 +92,9 @@ class AdSkipService : AccessibilityService() {
         /** 游戏类广告的特征按钮：点击进入游戏/点击试玩 等（仅作识别信号，绝不点击） */
         val GAME_AD_REGEX = Regex("""点击进入游戏|进入游戏|点击试玩|立即试玩|免费试玩|开始试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
 
+        /** 推荐流信息流广告特征：顶部合规栏（版本号/功能/权限/隐私）与底部下载/跳转卡片按钮 */
+        val FEED_AD_REGEX = Regex("""版本号[:：]?.{0,24}权限.{0,12}隐私|^(?:立即下载|官方下载|免费获取|跳转微信|\d+秒下载|商家推荐|精彩应用)[>›》]?$""")
+
         /**
          * 商城推广卡片广告的特征文字（「商城好物省心选」）。
          * 不用整串 contains：广告 SDK 会在文字间插隐形字符（零宽空格等指纹），
@@ -540,12 +543,18 @@ class AdSkipService : AccessibilityService() {
                 }
             }
             if (!result.adChip && (isAdLabel(text) || isAdLabel(desc))) {
-                // 只有屏幕右上角的「广告」角标才算插播广告；
-                // 首页推荐卡片、活动页中间的「广告」字样一律忽略，防止误判
-                if (isInAdChipCorner(node, frame)) {
+                // 识别右上角插播「广告」角标，以及推荐流左下角（底栏上方）的「广告」标签。
+                if (isInAdChipCorner(node, frame) || isInBottomLeftAdBadge(node, frame)) {
                     result.adChip = true
                     result.adChipText = (text ?: desc)?.take(16)
                 }
+            }
+            if (!result.adChip && isInBottomLeftAdBadge(node, frame) &&
+                ((text != null && text.startsWith(AD_LABEL) && text.length <= 40) ||
+                    (desc != null && desc.startsWith(AD_LABEL) && desc.length <= 40))
+            ) {
+                result.adChip = true
+                result.adChipText = (text ?: desc)?.take(16)
             }
             if (!result.unlocked && (isUnlockHint(text) || isUnlockHint(desc))) {
                 result.unlocked = true
@@ -615,6 +624,17 @@ class AdSkipService : AccessibilityService() {
         node.getBoundsInScreen(r)
         if (r.isEmpty) return false
         return r.top <= frame.top + frame.height() * 0.30f && r.left >= frame.left + frame.width() * 0.50f
+    }
+
+    /** 推荐流信息流广告的「广告」标签固定在左下角底栏上方（左 28%、纵向 72%~94%） */
+    private fun isInBottomLeftAdBadge(node: AccessibilityNodeInfo, frame: Rect): Boolean {
+        if (frame.width() <= 0 || frame.height() <= 0) return false
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        if (r.isEmpty) return false
+        return r.left <= frame.left + frame.width() * 0.28f &&
+            r.top >= frame.top + frame.height() * 0.72f &&
+            r.bottom <= frame.bottom - frame.height() * 0.05f
     }
 
     // ------------------------------------------------------------------ 广告决策
@@ -1097,8 +1117,9 @@ class AdSkipService : AccessibilityService() {
     }
 
     private fun isPromoAd(s: String?): Boolean {
-        if (s == null || s.length > 60) return false
-        return LIVE_AD_REGEX.containsMatchIn(s) || GAME_AD_REGEX.containsMatchIn(s)
+        if (s == null || s.length > 80) return false
+        return LIVE_AD_REGEX.containsMatchIn(s) || GAME_AD_REGEX.containsMatchIn(s) ||
+            FEED_AD_REGEX.containsMatchIn(s)
     }
 
     private fun AccessibilityNodeInfo.findClickableSelfOrParent(frame: Rect): AccessibilityNodeInfo? {

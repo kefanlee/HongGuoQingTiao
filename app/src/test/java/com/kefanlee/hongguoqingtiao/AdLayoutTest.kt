@@ -177,10 +177,25 @@ class AdLayoutTest {
         )
         val gameFeed = scan(stream(), *navTabs)
         assertEquals(Kind.FEED_PLAYABLE, gameFeed.visualKind)
-        assertEquals(Action.SWIPE, planner.next(gameFeed, 0L, true, 300, 0, fast = true).action)
+        assertNull(planner.next(gameFeed, 0L, true, 300, 0, fast = true).action)
+        assertEquals(Action.SWIPE, planner.next(gameFeed, 150L, true, 300, 0, fast = true).action)
 
         // Adding a normal drama title in the content area must prevent FEED_PLAYABLE classification.
         val dramaFeed = scan(stream(), *navTabs, node("TextView", Rect(40, 1500, 500, 1580), "霸总短剧第1集"))
         assertNull(dramaFeed.visualKind)
+    }
+
+    @Test fun recommendFeedDownloadAdsAndBottomLeftAdBadgeAreRecognized() {
+        val bottomAd = scan(
+            node("TextView", Rect(40, 1680, 120, 1730), "广告"),
+            node("TextView", Rect(420, 1560, 680, 1620), "立即下载 >")
+        )
+        assertTrue(bottomAd.adChip)
+        assertTrue(bottomAd.promoAd)
+
+        val compliance = scan(
+            node("TextView", Rect(40, 220, 800, 290), "版本号:V1.3.6|功能|权限|隐私|备案")
+        )
+        assertTrue(compliance.promoAd)
     }
 }

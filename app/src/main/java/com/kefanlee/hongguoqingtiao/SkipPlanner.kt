@@ -116,8 +116,8 @@ internal class SkipPlanner {
                 released -> effectiveDelay
                 signal == Signal.UNLOCK && f.adChip -> 0L
                 signal == Signal.UNLOCK -> if (fast) 0L else 180L
-                signal == Signal.FEED_PLAYABLE -> if (fast) 0L else maxOf(effectiveWait, 1000L)
-                signal == Signal.EMBEDDED -> if (fast) 40L else maxOf(effectiveWait, 1500L)
+                signal == Signal.FEED_PLAYABLE -> if (fast) 150L else maxOf(effectiveWait, 1000L)
+                signal == Signal.EMBEDDED -> if (fast) 150L else maxOf(effectiveWait, 1500L)
                 else -> effectiveWait
             }
             due = now + confirmation
@@ -154,10 +154,11 @@ internal class SkipPlanner {
         attempts++
         val action = if (signal == Signal.BUTTON) Action.CLICK else Action.SWIPE
         retryAt = now + when {
-            attempts == 1 -> if (fast) 240L else 1100L
-            strongLayout && attempts == 4 -> if (fast) 800L else 3000L
-            strongLayout && attempts == 5 -> if (fast) 1400L else 5000L
-            else -> if (fast) 380L else 1600L
+            // 留足 100ms 手势 + 翻页动画时间，防止翻页未落地前连滑 2~3 次误跳正片。
+            attempts == 1 -> if (fast) 650L else 1100L
+            strongLayout && attempts == 4 -> if (fast) 1500L else 3000L
+            strongLayout && attempts == 5 -> if (fast) 2500L else 5000L
+            else -> if (fast) 900L else 1600L
         }
         return Decision(State.AD_FALLBACK, action = action, reason = reason, scanIn = if (fast) 40L else 250L)
     }
