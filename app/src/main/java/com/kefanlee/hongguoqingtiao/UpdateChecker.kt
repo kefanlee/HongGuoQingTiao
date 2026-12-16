@@ -272,7 +272,7 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
             activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         } catch (_: Exception) {
             failure(R.string.update_install_failed)

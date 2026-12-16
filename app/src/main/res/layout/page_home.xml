@@ -64,12 +64,13 @@
         </LinearLayout>
 
         <LinearLayout android:id="@+id/serviceControlRow" style="@style/Row" android:layout_marginTop="8dp">
-            <Button android:id="@+id/btnTogglePause" style="@style/PairButton"
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnTogglePause" style="@style/PairButton"
                 android:layout_marginEnd="6dp" android:text="@string/btn_pause_service"
-                android:enabled="false" />
-            <Button android:id="@+id/btnStopService" style="@style/PairButton"
+                android:enabled="false" app:icon="@drawable/ic_pause" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnStopService" style="@style/PairButton"
                 android:layout_marginStart="6dp" android:text="@string/btn_stop_service"
-                android:enabled="false" android:textColor="@color/accent" />
+                android:enabled="false" android:textColor="@color/accent"
+                app:icon="@drawable/ic_power" app:iconTint="@color/accent" />
         </LinearLayout>
 
         <TextView style="@style/Label" android:layout_marginTop="20dp" android:paddingStart="4dp"

@@ -131,8 +131,8 @@ class MainActivity : AppCompatActivity() {
         val primary = findViewById<Button>(R.id.btnPrimary)
         val shortcut = findViewById<MaterialButton>(R.id.btnShortcut)
         val btnTestSwipe = findViewById<Button>(R.id.btnTestSwipe)
-        val btnTogglePause = findViewById<Button>(R.id.btnTogglePause)
-        val btnStopService = findViewById<Button>(R.id.btnStopService)
+        val btnTogglePause = findViewById<MaterialButton>(R.id.btnTogglePause)
+        val btnStopService = findViewById<MaterialButton>(R.id.btnStopService)
         val btnResetTargets = findViewById<Button>(R.id.btnResetTargets)
         val switchAuto = findViewById<MaterialSwitch>(R.id.switchAuto)
         val switchFeedback = findViewById<MaterialSwitch>(R.id.switchFeedback)
@@ -205,6 +205,7 @@ class MainActivity : AppCompatActivity() {
             btnTestSwipe.isEnabled = up
             btnTogglePause.isEnabled = up
             btnTogglePause.setText(if (active) R.string.btn_pause_service else R.string.btn_resume_service)
+            btnTogglePause.setIconResource(if (active) R.drawable.ic_pause else R.drawable.ic_play)
             btnStopService.isEnabled = up
             primary.setText(when {
                 !up -> R.string.btn_accessibility_off
