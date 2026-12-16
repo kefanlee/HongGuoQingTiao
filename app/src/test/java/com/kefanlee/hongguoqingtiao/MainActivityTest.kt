@@ -43,24 +43,24 @@ class MainActivityTest {
         Prefs.setDisclaimerAccepted(app, false)
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(dialog.isShowing)
         assertFalse(shadowOf(dialog).isCancelable)
-        val msg = dialog.findViewById<TextView>(android.R.id.message)!!.text
+        val msg = dialog.findViewById<TextView>(R.id.sheetMessage)!!.text
         assertTrue(msg.contains("仅供个人学习"))
         assertTrue(msg.contains("举报售卖者"))
         assertTrue(msg.contains(GitHubReleases.REPO_URL))
 
-        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        dialog.findViewById<View>(R.id.sheetSecondary)!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(Prefs.isDisclaimerAccepted(app))
         assertTrue(activity.isFinishing)
         controller.pause().stop().destroy()
 
         val second = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val agreeDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val agreeDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(agreeDialog.isShowing)
-        agreeDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        agreeDialog.findViewById<View>(R.id.sheetPrimary)!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(Prefs.isDisclaimerAccepted(app))
         assertFalse(agreeDialog.isShowing)
@@ -107,11 +107,11 @@ class MainActivityTest {
         assertTrue(autoSwitch.isChecked)
 
         updates.onChecked(release, requested = false)
-        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(dialog.isShowing)
         assertEquals(activity.getString(R.string.update_never),
-            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).text.toString())
-        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+            dialog.findViewById<TextView>(R.id.sheetTertiary)!!.text.toString())
+        dialog.findViewById<View>(R.id.sheetTertiary)!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
 
         assertFalse(autoSwitch.isChecked)
@@ -132,11 +132,11 @@ class MainActivityTest {
         updates.onChecked(release.copy(version = BuildConfig.VERSION_NAME), requested = false)
         assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true)
         updates.onChecked(release, requested = false)
-        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(dialog.isShowing)
-        assertTrue(dialog.findViewById<TextView>(android.R.id.message)!!.text.contains("新版说明"))
+        assertTrue(dialog.findViewById<TextView>(R.id.sheetMessage)!!.text.contains("新版说明"))
         assertEquals(activity.getString(R.string.update_confirm),
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text.toString())
+            dialog.findViewById<TextView>(R.id.sheetPrimary)!!.text.toString())
         dialog.dismiss()
         shadowOf(Looper.getMainLooper()).idle()
         updates.onChecked(release, requested = false)
@@ -206,7 +206,7 @@ class MainActivityTest {
         assertEquals(100, AdSkipService.logs.value.size)
         assertTrue(activity.findViewById<View>(R.id.btnViewLog).isEnabled)
         activity.findViewById<View>(R.id.btnViewLog).performClick()
-        val logDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val logDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         assertTrue(logDialog.isShowing)
         logDialog.dismiss()
         AdSkipService.clearLogs(activity)

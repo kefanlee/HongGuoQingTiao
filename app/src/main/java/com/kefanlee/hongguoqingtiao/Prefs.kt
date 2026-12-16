@@ -27,6 +27,8 @@ object Prefs {
     private const val KEY_FB_ALPHA = "feedback_btn_alpha"
     private const val KEY_VISUAL_FALLBACK = "visual_ad_fallback"
     private const val KEY_FAST_SKIP = "fast_skip"
+    private const val KEY_HIDE_RECENTS = "hide_from_recents"
+    private const val KEY_KEEP_ALIVE_NOTIFY = "keep_alive_notify"
     private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
     private const val KEY_ADBLOCK = "adblock_enabled"
     private const val KEY_ADBLOCK_COUNT = "adblock_blocked_count"
@@ -107,6 +109,18 @@ object Prefs {
 
     fun setFastSkipEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(KEY_FAST_SKIP, v).apply()
+
+    /** 从系统最近任务卡片隐藏，防止清后台时顺手划掉无障碍进程 */
+    fun isHideFromRecentsEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_HIDE_RECENTS, false)
+
+    fun setHideFromRecentsEnabled(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_HIDE_RECENTS, v).apply()
+
+    /** 保活常驻通知：挂极简静默前台通知降低进程被系统回收概率 */
+    fun isKeepAliveNotificationEnabled(ctx: Context) = sp(ctx).getBoolean(KEY_KEEP_ALIVE_NOTIFY, false)
+
+    fun setKeepAliveNotificationEnabled(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_KEEP_ALIVE_NOTIFY, v).apply()
 
     /** 首次进入免责声明同意状态：未同意前禁止使用应用与跳过服务 */
     fun isDisclaimerAccepted(ctx: Context) = sp(ctx).getBoolean(KEY_DISCLAIMER_ACCEPTED, false)

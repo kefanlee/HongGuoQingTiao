@@ -67,9 +67,21 @@
                 app:drawableStartCompat="@drawable/ic_play" />
             <TextView android:id="@+id/targetsText" style="@style/Detail"
                 android:text="@string/targets_literal" />
-            <Button android:id="@+id/btnResetTargets" style="@style/OutlineButton"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="10dp" android:text="@string/btn_reset_targets" />
+            <View style="@style/Divider" android:layout_marginTop="10dp" android:layout_marginBottom="4dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchHideRecents" style="@style/Toggle"
+                android:text="@string/switch_hide_recents" />
+            <TextView style="@style/Detail" android:text="@string/hide_recents_detail" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchKeepAliveNotify" style="@style/Toggle"
+                android:layout_marginTop="6dp" android:text="@string/switch_keep_alive_notify" />
+            <TextView style="@style/Detail" android:text="@string/keep_alive_notify_detail" />
+            <LinearLayout style="@style/Row" android:layout_marginTop="12dp">
+                <Button android:id="@+id/btnKeepAlive" style="@style/PairButton"
+                    android:layout_marginEnd="5dp" android:text="@string/btn_keep_alive" />
+                <Button android:id="@+id/btnResetTargets" style="@style/PairButton"
+                    android:layout_marginStart="5dp" android:text="@string/btn_reset_targets" />
+            </LinearLayout>
         </LinearLayout>
 
     </LinearLayout>

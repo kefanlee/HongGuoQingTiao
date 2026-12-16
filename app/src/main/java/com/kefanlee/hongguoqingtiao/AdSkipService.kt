@@ -263,6 +263,7 @@ class AdSkipService : AccessibilityService() {
         instance = this
         loadSavedLogs(this)
         running.value = true
+        KeepAliveService.sync(this)
         skipCount.value = Prefs.getSkipCount(this)
         todaySkipCount.value = Prefs.getTodaySkipCount(this)
         // 监测列表固定为两款红果官方应用（短剧 + 免费漫剧）：清理历史遗留（曾因"自动学习"
@@ -284,6 +285,7 @@ class AdSkipService : AccessibilityService() {
         if (instance === this) {
             instance = null
             running.value = false
+            KeepAliveService.sync(this)
             publishState(State.IDLE, -1)
         }
         mainHandler.removeCallbacksAndMessages(null)

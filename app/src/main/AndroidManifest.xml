@@ -20,6 +20,9 @@
     <!-- 检测网络状态：断网时暂停自动跳过，避免误翻页 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 后台保活引导：申请加入系统省电白名单，减少划掉后台后无障碍掉线 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Android 11+ 包可见性：允许通过包名拉起红果短剧 -->
     <queries>
         <package android:name="com.phoenix.read" />
@@ -97,6 +100,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="dns_ad_filter_vpn" />
         </service>
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="accessibility_keep_alive" />
+        </service>
+
         <receiver
             android:name=".UpdateMuteReceiver"
             android:exported="false" />

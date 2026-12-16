@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     // 重装/升级后「无障碍已开启但服务未生效」的自动重绑：每次打开界面最多尝试一次
     private var accessibilityFixTried = false
-    private var disclaimerDialog: androidx.appcompat.app.AlertDialog? = null
+    private var disclaimerDialog: android.app.Dialog? = null
     private var heroFloat: MotionEffects.FloatController? = null
     private var countAnimator: android.animation.ValueAnimator? = null
     private var todayCountAnimator: android.animation.ValueAnimator? = null
@@ -110,10 +110,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        applyHideFromRecents(Prefs.isHideFromRecentsEnabled(this))
         AdSkipService.loadSavedLogs(this)
 
         setupNavigation(savedInstanceState)
         updates = UpdateChecker(this).also { it.bind() }
+        updates.startForegroundPolling()
         if (Prefs.isDisclaimerAccepted(this)) {
             if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_CHECK_UPDATE, false) == true) {
                 intent.removeExtra(UpdateNotifier.EXTRA_CHECK_UPDATE)
@@ -230,12 +232,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnHelp).setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.help_title)
-                .setMessage(R.string.help_message)
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
+            SheetDialogs.show(
+                context = this,
+                title = getString(R.string.help_title),
+                message = getString(R.string.help_message),
+                primary = SheetDialogs.Action(getString(android.R.string.ok))
+            )
         }
+        findViewById<Button>(R.id.btnKeepAlive).setOnClickListener { showKeepAliveSheet() }
         val openRepo = View.OnClickListener { openRepository() }
         findViewById<View>(R.id.btnHomeRepo).setOnClickListener(openRepo)
         findViewById<View>(R.id.btnRepo).setOnClickListener(openRepo)
@@ -305,6 +309,29 @@ class MainActivity : AppCompatActivity() {
         switchVisualFallback.setOnCheckedChangeListener { v, checked ->
             MotionEffects.hapticTick(v)
             Prefs.setVisualAdFallbackEnabled(this, checked)
+        }
+
+        val switchHideRecents = findViewById<MaterialSwitch>(R.id.switchHideRecents)
+        switchHideRecents.isChecked = Prefs.isHideFromRecentsEnabled(this)
+        switchHideRecents.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
+            Prefs.setHideFromRecentsEnabled(this, checked)
+            applyHideFromRecents(checked)
+        }
+
+        val switchKeepAliveNotify = findViewById<MaterialSwitch>(R.id.switchKeepAliveNotify)
+        switchKeepAliveNotify.isChecked = Prefs.isKeepAliveNotificationEnabled(this)
+        switchKeepAliveNotify.setOnCheckedChangeListener { v, checked ->
+            MotionEffects.hapticTick(v)
+            Prefs.setKeepAliveNotificationEnabled(this, checked)
+            if (checked && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                keepAliveNotifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                KeepAliveService.sync(this)
+            }
         }
 
         // ---- 广告请求拦截（本地 VPN + DNS 过滤）----
@@ -498,30 +525,61 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val content = list.reversed().joinToString("\n")
-        val density = resources.displayMetrics.density
-        val pad = (18 * density).toInt()
-        val textView = TextView(this).apply {
-            text = content
-            textSize = 12f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(getColor(R.color.ink))
-            setTextIsSelectable(true)
-            setPadding(pad, (10 * density).toInt(), pad, pad)
-        }
-        val scroll = ScrollView(this).apply {
-            addView(textView)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.log_dialog_title_fmt, list.size, AdSkipService.MAX_LOG_ENTRIES))
-            .setView(scroll)
-            .setPositiveButton(R.string.btn_copy_log) { _, _ ->
+        SheetDialogs.show(
+            context = this,
+            title = getString(R.string.log_dialog_title_fmt, list.size, AdSkipService.MAX_LOG_ENTRIES),
+            message = content,
+            monospace = true,
+            selectable = true,
+            primary = SheetDialogs.Action(getString(R.string.btn_copy_log)) {
                 val cm = getSystemService(android.content.ClipboardManager::class.java)
                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("logs", content))
                 Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton(R.string.btn_share_log) { _, _ -> shareLogs() }
-            .setNegativeButton(android.R.string.ok, null)
-            .show()
+            },
+            secondary = SheetDialogs.Action(getString(R.string.btn_share_log)) { shareLogs() },
+            tertiary = SheetDialogs.Action(getString(android.R.string.ok))
+        )
+    }
+
+    private fun showKeepAliveSheet() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val ignoring = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        SheetDialogs.show(
+            context = this,
+            title = getString(R.string.keep_alive_title),
+            subtitle = getString(if (ignoring) R.string.keep_alive_status_on else R.string.keep_alive_status_off),
+            message = getString(R.string.keep_alive_message),
+            primary = SheetDialogs.Action(getString(R.string.btn_ignore_battery)) {
+                if (ignoring) {
+                    Toast.makeText(this, R.string.battery_already_ignored, Toast.LENGTH_SHORT).show()
+                } else {
+                    openBatteryOptimization()
+                }
+            },
+            secondary = SheetDialogs.Action(getString(R.string.btn_app_settings)) { openAppDetails() },
+            tertiary = SheetDialogs.Action(getString(android.R.string.ok))
+        )
+    }
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun openBatteryOptimization() {
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = android.net.Uri.parse("package:$packageName")
+        }
+        try {
+            startActivity(direct)
+        } catch (_: Exception) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                .onFailure { openAppDetails() }
+        }
+    }
+
+    private fun openAppDetails() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.parse("package:$packageName")
+            })
+        }
     }
 
     private fun openEmailFeedback() {
@@ -671,26 +729,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDisclaimerDialog(mandatory: Boolean) {
         if (disclaimerDialog?.isShowing == true) return
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.disclaimer_title)
-            .setMessage(R.string.disclaimer_message)
-            .setCancelable(!mandatory)
-        if (mandatory) {
-            builder
-                .setPositiveButton(R.string.disclaimer_agree) { _, _ ->
+        disclaimerDialog = if (mandatory) {
+            SheetDialogs.show(
+                context = this,
+                title = getString(R.string.disclaimer_title),
+                message = getString(R.string.disclaimer_message),
+                cancelable = false,
+                primary = SheetDialogs.Action(getString(R.string.disclaimer_agree)) {
                     Prefs.setDisclaimerAccepted(this, true)
                     disclaimerDialog = null
-                    updates.checkOnOpen()
+                    updates.checkOnLaunch()
                     checkAccessibilityAlive()
-                }
-                .setNegativeButton(R.string.disclaimer_disagree) { _, _ ->
+                },
+                secondary = SheetDialogs.Action(getString(R.string.disclaimer_disagree)) {
                     disclaimerDialog = null
                     finishAffinity()
                 }
+            )
         } else {
-            builder.setPositiveButton(android.R.string.ok, null)
+            SheetDialogs.show(
+                context = this,
+                title = getString(R.string.disclaimer_title),
+                message = getString(R.string.disclaimer_message),
+                primary = SheetDialogs.Action(getString(android.R.string.ok))
+            )
         }
-        disclaimerDialog = builder.show()
     }
 
     /**
@@ -844,6 +907,14 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { prepareVpn() }
+
+    private val keepAliveNotifyPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { KeepAliveService.sync(this) }
+
+    private fun applyHideFromRecents(hide: Boolean) {
+        val am = getSystemService(android.app.ActivityManager::class.java) ?: return
+        runCatching { am.appTasks.forEach { it.setExcludeFromRecents(hide) } }
+    }
 
     private fun prepareVpn() {
         val prep = try {

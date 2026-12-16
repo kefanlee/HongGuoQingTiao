@@ -42,9 +42,7 @@ internal class UpdateReminders(context: Context) {
 
     fun due(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 60 * 60_000L
 
-    fun launchDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 5 * 60_000L
-
-    fun backgroundDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 12 * 60 * 60_000L
+    fun backgroundDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 30 * 60_000L
 
     fun checked(now: Long) {
         prefs.edit().putLong("checked", now).apply()
@@ -167,10 +165,23 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
         if (!busy) check()
     }
 
+    /** 冷启动每次必查：只要未关闭自动提醒，打开 App 立即检查一次新版本 */
     fun checkOnLaunch() {
         syncSwitch()
         if (!reminders.isAutoPromptEnabled()) return
-        if (!busy && !dialogVisible && reminders.launchDue(System.currentTimeMillis())) check()
+        if (!busy && !dialogVisible) check()
+    }
+
+    /** App 停留前台期间每 15 分钟自动复查一次，发版后无需重开即可弹出提示 */
+    fun startForegroundPolling() {
+        activity.lifecycleScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(15 * 60_000L)
+                if (reminders.isAutoPromptEnabled() && !busy && !dialogVisible) {
+                    check()
+                }
+            }
+        }
     }
 
     fun checkOnOpen() {
@@ -214,20 +225,25 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
     }
 
     private fun confirm(release: GitHubReleases.Release) {
-        val detail = activity.getString(R.string.update_detail, BuildConfig.VERSION_NAME)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(activity.getString(R.string.update_available_fmt, release.version))
-            .setMessage(listOf(detail, release.notes).filter { it.isNotBlank() }.joinToString("\n\n"))
-            .setNeutralButton(R.string.update_never) { _, _ ->
+        val subtitle = activity.getString(R.string.update_detail_short, BuildConfig.VERSION_NAME, release.version)
+        val notes = release.notes.ifBlank { activity.getString(R.string.update_detail, BuildConfig.VERSION_NAME) }
+        SheetDialogs.show(
+            context = activity,
+            title = activity.getString(R.string.update_available_fmt, release.version),
+            subtitle = subtitle,
+            message = notes,
+            primary = SheetDialogs.Action(activity.getString(R.string.update_confirm)) {
+                download(release)
+            },
+            secondary = SheetDialogs.Action(activity.getString(R.string.update_later)),
+            tertiary = SheetDialogs.Action(activity.getString(R.string.update_never)) {
                 reminders.setAutoPromptEnabled(false)
                 UpdateNotifier.cancel(activity)
                 syncSwitch()
                 toast(activity.getString(R.string.update_muted))
-            }
-            .setNegativeButton(R.string.update_later, null)
-            .setPositiveButton(R.string.update_confirm) { _, _ -> download(release) }
-            .setOnDismissListener { dialogVisible = false }
-            .show()
+            },
+            onDismiss = { dialogVisible = false }
+        )
         dialogVisible = true
     }
 
@@ -280,11 +296,13 @@ internal class UpdateChecker(private val activity: AppCompatActivity) {
     }
 
     private fun failure(message: Int) {
-        MaterialAlertDialogBuilder(activity)
-            .setMessage(message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.update_open) { _, _ -> openReleases() }
-            .show()
+        SheetDialogs.show(
+            context = activity,
+            title = activity.getString(R.string.update_failed_title),
+            message = activity.getString(message),
+            primary = SheetDialogs.Action(activity.getString(R.string.update_open)) { openReleases() },
+            secondary = SheetDialogs.Action(activity.getString(android.R.string.cancel))
+        )
     }
 
     private fun openReleases() {
