@@ -108,14 +108,16 @@ internal class SkipPlanner {
         if (candidate != signal) {
             val confirmation = when {
                 signal == Signal.BUTTON -> 0L
+                // 快速模式下倒计时消失即刻上滑，不再多等 estimatedEnd 残余时间。
+                released && fast -> 0L
                 // A missing frame during a countdown is insufficient evidence of release.
                 released && signal != Signal.UNLOCK && signal != Signal.WIDE ->
-                    maxOf(effectiveDelay, if (fast) 0L else 220L, estimatedEnd - now + effectiveDelay)
+                    maxOf(effectiveDelay, 220L, estimatedEnd - now + effectiveDelay)
                 released -> effectiveDelay
                 signal == Signal.UNLOCK && f.adChip -> 0L
                 signal == Signal.UNLOCK -> if (fast) 0L else 180L
-                signal == Signal.FEED_PLAYABLE -> if (fast) 40L else maxOf(effectiveWait, 1000L)
-                signal == Signal.EMBEDDED -> if (fast) 60L else maxOf(effectiveWait, 1500L)
+                signal == Signal.FEED_PLAYABLE -> if (fast) 0L else maxOf(effectiveWait, 1000L)
+                signal == Signal.EMBEDDED -> if (fast) 40L else maxOf(effectiveWait, 1500L)
                 else -> effectiveWait
             }
             due = now + confirmation

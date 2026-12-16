@@ -106,7 +106,7 @@ class AdSkipService : AccessibilityService() {
         private const val FAST_POLL_INTERVAL_MS = 45L
         private const val MIN_SCAN_GAP_MS = 100L
         private const val FAST_MIN_SCAN_GAP_MS = 12L
-        private const val WINDOW_NODE_LIMIT = 1400
+        private const val WINDOW_NODE_LIMIT = 600
 
         const val MAX_LOG_ENTRIES = 100
 
@@ -669,23 +669,24 @@ class AdSkipService : AccessibilityService() {
     private fun swipeUp(reason: String): Boolean {
         val frame = activeFrame ?: displayFrame()
         if (frame.isEmpty) return false
-        // Start away from product drawers & game canvases. On retries cycle lanes (center -> left edge -> right edge).
+        // 实测日志验证：游戏/试玩卡片沿左侧边缘长距离上滑（x=12%, y=74%→22%）首次成功率最高；
+        // 重试时再轮换右侧边缘与中部轨道，避免被游戏画布吃掉触摸。
         val attempt = planner.attempts
         val xRatio = when {
-            attempt <= 1 -> if (lastSheetLikely) .22f else .50f
-            attempt % 3 == 2 -> .16f
-            attempt % 3 == 0 -> .84f
+            attempt <= 1 -> if (lastSheetLikely) .12f else .50f
+            attempt % 3 == 2 -> .86f
+            attempt % 3 == 0 -> .16f
             else -> .38f
         }
-        val upper = if (attempt > 1 && attempt % 2 == 0) !lastSheetLikely else lastSheetLikely
+        val upper = attempt > 1 && attempt % 2 == 0
         val x = frame.left + frame.width() * xRatio
         val y = frame.top + frame.height() * if (upper) .58f else .74f
-        val end = frame.top + frame.height() * if (upper) .12f else .24f
+        val end = frame.top + frame.height() * if (upper) .12f else .22f
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x, end)
         }
-        val duration = if (Prefs.isFastSkipEnabled(this)) 65L else 190L
+        val duration = if (Prefs.isFastSkipEnabled(this)) 100L else 190L
         return sendGesture(path, duration, "$reason，上滑")
     }
 

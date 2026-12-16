@@ -177,9 +177,7 @@ class AdLayoutTest {
         )
         val gameFeed = scan(stream(), *navTabs)
         assertEquals(Kind.FEED_PLAYABLE, gameFeed.visualKind)
-        assertNull(planner.next(gameFeed, 0L, true, 300, 0, fast = true).action)
-        assertNull(planner.next(gameFeed, 39L, true, 300, 0, fast = true).action)
-        assertEquals(Action.SWIPE, planner.next(gameFeed, 40L, true, 300, 0, fast = true).action)
+        assertEquals(Action.SWIPE, planner.next(gameFeed, 0L, true, 300, 0, fast = true).action)
 
         // Adding a normal drama title in the content area must prevent FEED_PLAYABLE classification.
         val dramaFeed = scan(stream(), *navTabs, node("TextView", Rect(40, 1500, 500, 1580), "霸总短剧第1集"))
