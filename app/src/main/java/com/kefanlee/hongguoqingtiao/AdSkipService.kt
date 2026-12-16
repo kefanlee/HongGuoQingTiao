@@ -92,8 +92,11 @@ class AdSkipService : AccessibilityService() {
         /** 游戏类广告的特征按钮：点击进入游戏/点击试玩 等（仅作识别信号，绝不点击） */
         val GAME_AD_REGEX = Regex("""点击进入游戏|进入游戏|点击试玩|立即试玩|免费试玩|开始试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
 
-        /** 推荐流信息流广告特征：顶部合规栏（版本号/功能/权限/隐私）与底部下载/跳转卡片按钮 */
-        val FEED_AD_REGEX = Regex("""版本号[:：]?.{0,24}权限.{0,12}隐私|^(?:立即下载|官方下载|免费获取|跳转微信|\d+秒下载|商家推荐|精彩应用)[>›》]?$""")
+        /** 推荐流信息流广告特征：顶部合规栏、广告创意免责字样、以及底部下载/跳转卡片按钮 */
+        val FEED_AD_REGEX = Regex("""版本号[:：]?.{0,24}权限.{0,12}隐私|本素材为广告|广告创意|^(?:立即下载|官方下载|免费获取|跳转微信|\d+秒下载|商家推荐|精彩应用|下载游戏)[>›》]?$""")
+
+        /** 仅在视频播放流中才视为广告的通用转化按钮（防止在商城/我的页面误触） */
+        private val FEED_CTA_REGEX = Regex("""^(?:了解更多|领取福利|查看详情|立即领取|立即体验|立即前往)[>›》]?$""")
 
         /**
          * 商城推广卡片广告的特征文字（「商城好物省心选」）。
@@ -487,6 +490,10 @@ class AdSkipService : AccessibilityService() {
         // 拆分布局配对用：倒计时剩余秒数节点 + 尾部文案节点（见下方组装逻辑）
         val numberCandidates = ArrayList<Pair<Int, Rect>>()
         var tailBounds: Rect? = null
+        // 推荐流顶部应用合规栏（版本号 / 权限 / 隐私 / 备案常拆分为多个独立可点 TextView）
+        var topVersionNode = false
+        var topPolicyNode = false
+        var feedCtaText: String? = null
         while (queue.isNotEmpty() && visited < nodeLimit) {
             val node = queue.removeFirst()
             visited++
@@ -564,6 +571,19 @@ class AdSkipService : AccessibilityService() {
                 result.promoAd = true
                 result.promoAdText = (text ?: desc)?.take(16)
             }
+            if (bounds.top <= frame.top + frame.height() * 0.34f) {
+                for (value in listOfNotNull(text, desc)) {
+                    if (value.startsWith("版本号")) topVersionNode = true
+                    if (value == "权限" || value == "隐私" || value == "备案") topPolicyNode = true
+                }
+            }
+            if (feedCtaText == null &&
+                bounds.top >= frame.top + frame.height() * 0.55f &&
+                bounds.bottom <= frame.bottom - frame.height() * 0.08f
+            ) {
+                val cta = listOfNotNull(text, desc).firstOrNull { it.length <= 10 && FEED_CTA_REGEX.matches(it) }
+                if (cta != null) feedCtaText = cta
+            }
             if (!result.sheet && (text?.contains("查看详情") == true || desc?.contains("查看详情") == true)) {
                 result.sheet = true
             }
@@ -576,6 +596,14 @@ class AdSkipService : AccessibilityService() {
         }
         result.visualKind = layout.classify(result.textNodeCount, result.adChip)
         result.program = layout.program
+        if (!result.promoAd && topVersionNode && topPolicyNode) {
+            result.promoAd = true
+            result.promoAdText = "顶部应用合规栏"
+        }
+        if (!result.promoAd && !result.program && feedCtaText != null && layout.hasMediaSurface) {
+            result.promoAd = true
+            result.promoAdText = feedCtaText
+        }
         if ((result.countdownSec < 0 || result.chipTimer) && tailBounds != null) {
             val tb = tailBounds
             result.chipTimer = false

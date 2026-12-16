@@ -22,6 +22,7 @@ internal class AdLayout(private val frame: Rect) {
     private var live = false
     private var web = false
     private var surfaceBottom = 0
+    val hasMediaSurface: Boolean get() = surfaceBottom > 0
     private var arrowTop = 0
     private var adContainer = false
     private var verticalCreative = false

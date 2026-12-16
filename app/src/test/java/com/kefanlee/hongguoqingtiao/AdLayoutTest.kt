@@ -197,5 +197,24 @@ class AdLayoutTest {
             node("TextView", Rect(40, 220, 800, 290), "版本号:V1.3.6|功能|权限|隐私|备案")
         )
         assertTrue(compliance.promoAd)
+
+        // Split compliance nodes (版本号 + 权限 + 隐私 as separate TextViews)
+        val splitCompliance = scan(
+            node("TextView", Rect(40, 240, 300, 290), "版本号: V2.0.4.31"),
+            node("TextView", Rect(420, 240, 500, 290), "权限"),
+            node("TextView", Rect(540, 240, 620, 290), "隐私")
+        )
+        assertTrue(splitCompliance.promoAd)
+
+        // Video feed CTA buttons (了解更多 / 领取福利 / 查看详情) require media surface
+        val ctaFeed = scan(
+            stream(),
+            node("TextView", Rect(460, 1540, 680, 1620), "查看详情")
+        )
+        assertTrue(ctaFeed.promoAd)
+        val ctaWithoutMedia = scan(
+            node("TextView", Rect(460, 1540, 680, 1620), "查看详情")
+        )
+        assertFalse(ctaWithoutMedia.promoAd)
     }
 }
