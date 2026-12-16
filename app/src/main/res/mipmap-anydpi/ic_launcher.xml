@@ -2,9 +2,9 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape>
-            <solid android:color="#FFEEE2" />
+            <solid android:color="@color/icon_tile" />
             <corners android:radius="12dp" />
         </shape>
     </item>
-    <item android:drawable="@drawable/ic_launcher" />
+    <item android:drawable="@drawable/ic_launcher_fg" />
 </layer-list>

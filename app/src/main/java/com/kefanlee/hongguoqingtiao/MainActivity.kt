@@ -10,9 +10,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
-import android.widget.ScrollView
 import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -20,8 +19,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -1005,45 +1005,40 @@ class MainActivity : AppCompatActivity() {
 
     /** 自定义拦截名单 + 清零统计 */
     private fun showAdBlockDomainsDialog() {
-        val density = resources.displayMetrics.density
-        val et = EditText(this).apply {
-            setText(Prefs.getCustomAdDomains(this@MainActivity).sorted().joinToString("\n"))
-            hint = getString(R.string.adblock_domains_hint)
-            minLines = 4
-            maxLines = 10
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_domains, null)
+        val et = view.findViewById<EditText>(R.id.domainsEdit)
+        et.setText(Prefs.getCustomAdDomains(this).sorted().joinToString("\n"))
+        view.findViewById<TextView>(R.id.domainsSubtitle).text =
+            getString(R.string.adblock_domains_builtin_fmt, AdDomains.BUILT_IN_RULE_COUNT)
+        view.findViewById<Button>(R.id.btnDomainsSave).setOnClickListener {
+            val list = et.text.toString()
+                .split('\n', ',', '，', ';', '；')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            Prefs.setCustomAdDomains(this, list)
+            AdBlockVpnService.reloadCustomDomains(this)
+            Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(
-                (20 * density).toInt(),
-                (8 * density).toInt(),
-                (20 * density).toInt(),
-                0
-            )
-            addView(et)
+        view.findViewById<Button>(R.id.btnDomainsReset).setOnClickListener {
+            AdBlockState.reset(this)
+            renderAdBlockStatus()
+            Toast.makeText(this, R.string.adblock_count_reset_done, Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.adblock_domains_title)
-            .setMessage(
-                getString(R.string.adblock_domains_builtin_fmt, AdDomains.BUILT_IN_RULE_COUNT)
-            )
-            .setView(box)
-            .setPositiveButton(R.string.btn_save) { _, _ ->
-                val list = et.text.toString()
-                    .split('\n', ',', '，', ';', '；')
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .toSet()
-                Prefs.setCustomAdDomains(this, list)
-                AdBlockVpnService.reloadCustomDomains(this)
-                Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton(R.string.adblock_reset_count) { _, _ ->
-                AdBlockState.reset(this)
-                renderAdBlockStatus()
-                Toast.makeText(this, R.string.adblock_count_reset_done, Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        view.findViewById<Button>(R.id.btnDomainsCancel).setOnClickListener { dialog.dismiss() }
+        dialog.setContentView(view)
+        dialog.behavior.apply {
+            maxWidth = (520 * resources.displayMetrics.density).toInt()
+            state = BottomSheetBehavior.STATE_EXPANDED
+            skipCollapsed = true
+        }
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        dialog.show()
     }
 }

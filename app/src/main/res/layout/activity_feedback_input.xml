@@ -1,20 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 一键反馈·描述输入页（对话框样式）：快捷标签 + 补充说明，截图与日志已在后台缓存 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:scrollbars="none">
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="14dp">
 
-    <LinearLayout
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="22dp">
+        android:background="@drawable/bg_sheet"
+        android:scrollbars="none">
 
         <LinearLayout
-            style="@style/Row"
-            android:gravity="center_vertical">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="20dp">
+
+            <View
+                android:layout_width="38dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_drag_handle" />
+
+            <LinearLayout
+                style="@style/Row"
+                android:gravity="center_vertical">
 
             <TextView
                 android:layout_width="0dp"
@@ -148,5 +166,6 @@
                 android:layout_marginStart="6dp"
                 android:text="@string/feedback_input_submit" />
         </LinearLayout>
-    </LinearLayout>
-</ScrollView>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

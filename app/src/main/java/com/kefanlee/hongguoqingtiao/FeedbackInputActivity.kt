@@ -26,6 +26,13 @@ class FeedbackInputActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_feedback_input)
+        window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setGravity(android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
+            val dm = resources.displayMetrics
+            val w = minOf(dm.widthPixels, (520 * dm.density).toInt())
+            setLayout(w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
 
         val edit = findViewById<EditText>(R.id.editFeedbackNote)
         // 快捷短语：点击即追加进输入框，可组合多个

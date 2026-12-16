@@ -42,7 +42,7 @@ internal class UpdateReminders(context: Context) {
         prefs.edit().putBoolean("autoPrompt", enabled).apply()
     }
 
-    fun due(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 60 * 60_000L
+    fun due(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 2 * 60_000L
 
     fun backgroundDue(now: Long) = now - prefs.getLong("checked", 0L) !in 0L until 30 * 60_000L
 

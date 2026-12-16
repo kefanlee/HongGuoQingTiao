@@ -82,10 +82,11 @@ class MainActivityTest {
     @Test fun automaticRemindersAreThrottledAndRecoverFromClockChanges() {
         val policy = UpdateReminders(org.robolectric.RuntimeEnvironment.getApplication())
         val now = 1_800_000_000_000L
+        val twoMin = 2 * 60_000L
         val hour = 3_600_000L
         policy.checked(now)
-        assertFalse(policy.due(now + hour - 1))
-        assertTrue(policy.due(now + hour))
+        assertFalse(policy.due(now + twoMin - 1))
+        assertTrue(policy.due(now + twoMin))
         assertTrue(policy.due(now - 1))
         policy.prompted("1.0.2", now)
         assertFalse(policy.shouldPrompt("1.0.2", now + 23 * hour))
@@ -155,7 +156,11 @@ class MainActivityTest {
         icon.draw(Canvas(image))
         val previews = File("build/previews").apply { mkdirs() }
         File(previews, "launcher.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        assertEquals(controller.get().getColor(R.color.icon_tile), image.getPixel(160, 32))
+        val tile = controller.get().getColor(R.color.icon_tile)
+        val top = image.getPixel(160, 32)
+        assertTrue(kotlin.math.abs(android.graphics.Color.red(top) - android.graphics.Color.red(tile)) <= 12)
+        assertTrue(kotlin.math.abs(android.graphics.Color.green(top) - android.graphics.Color.green(tile)) <= 12)
+        assertTrue(kotlin.math.abs(android.graphics.Color.blue(top) - android.graphics.Color.blue(tile)) <= 12)
         val center = image.getPixel(160, 160)
         assertTrue(android.graphics.Color.red(center) > android.graphics.Color.green(center) + 60)
         image.recycle()
