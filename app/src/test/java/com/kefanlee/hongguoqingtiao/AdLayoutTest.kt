@@ -206,15 +206,29 @@ class AdLayoutTest {
         )
         assertTrue(splitCompliance.promoAd)
 
-        // Video feed CTA buttons (了解更多 / 领取福利 / 查看详情) require media surface
-        val ctaFeed = scan(
-            stream(),
+        // Feed ad CTAs hit directly without requiring SurfaceView or top tabs
+        val directCta = scan(node("TextView", Rect(460, 1540, 680, 1620), "领取福利"))
+        assertTrue(directCta.promoAd)
+        assertEquals("领取福利", directCta.promoAdText)
+        assertTrue(scan(node("TextView", Rect(460, 1540, 680, 1620), "了解更多 >")).promoAd)
+        assertTrue(scan(node("TextView", Rect(460, 1540, 680, 1620), "立即安装")).promoAd)
+        assertTrue(scan(node("TextView", Rect(460, 1540, 680, 1620), "查看详情")).promoAd)
+
+        // Explicitly exclude Mall/Profile pages instead of restricting ad detection
+        val mallPage = scan(
+            node("TextView", Rect(40, 140, 220, 200), "购物车"),
             node("TextView", Rect(460, 1540, 680, 1620), "查看详情")
         )
-        assertTrue(ctaFeed.promoAd)
-        val ctaWithoutMedia = scan(
+        assertFalse(mallPage.promoAd)
+        val mallTabSelected = scan(
+            node("TextView", Rect(560, 1860, 700, 1950), "商城").apply { isSelected = true },
+            node("TextView", Rect(460, 1540, 680, 1620), "领取福利")
+        )
+        assertFalse(mallTabSelected.promoAd)
+        val dramaWithDetail = scan(
+            node("TextView", Rect(860, 1400, 980, 1480), "选集"),
             node("TextView", Rect(460, 1540, 680, 1620), "查看详情")
         )
-        assertFalse(ctaWithoutMedia.promoAd)
+        assertFalse(dramaWithDetail.promoAd)
     }
 }

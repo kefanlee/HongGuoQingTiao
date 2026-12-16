@@ -108,6 +108,8 @@ internal class SkipPlanner {
         if (candidate != signal) {
             val confirmation = when {
                 signal == Signal.BUTTON -> 0L
+                // 明确文字命中的推广/信息流广告（领取福利/了解更多/立即下载/游戏/直播）命中即跳，不额外等待。
+                signal == Signal.PROMO -> effectiveDelay
                 // 快速模式下倒计时消失即刻上滑，不再多等 estimatedEnd 残余时间。
                 released && fast -> 0L
                 // A missing frame during a countdown is insufficient evidence of release.

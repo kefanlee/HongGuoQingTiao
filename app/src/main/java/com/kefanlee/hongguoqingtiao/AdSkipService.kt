@@ -92,11 +92,17 @@ class AdSkipService : AccessibilityService() {
         /** 游戏类广告的特征按钮：点击进入游戏/点击试玩 等（仅作识别信号，绝不点击） */
         val GAME_AD_REGEX = Regex("""点击进入游戏|进入游戏|点击试玩|立即试玩|免费试玩|开始试玩|立即下载试玩|点击游玩|点击玩游戏|点击开玩|点击去玩|立即体验游戏""")
 
-        /** 推荐流信息流广告特征：顶部合规栏、广告创意免责字样、以及底部下载/跳转卡片按钮 */
-        val FEED_AD_REGEX = Regex("""版本号[:：]?.{0,24}权限.{0,12}隐私|本素材为广告|广告创意|^(?:立即下载|官方下载|免费获取|跳转微信|\d+秒下载|商家推荐|精彩应用|下载游戏)[>›》]?$""")
+        /** 商城/个人页/剧场等非刷剧页的排除特征：命中后不触发信息流广告按钮跳过，避免干扰正常逛商城 */
+        private val EXCLUDED_NAV_TABS = setOf("商城", "剧场", "我的")
+        private val EXCLUDED_PAGE_REGEX = Regex("""^(?:购物车|我的订单|全部订单|待付款|待发货|待收货|待评价|收货地址|搜索商品|领券中心|我的收藏|浏览历史|历史记录)$""")
 
-        /** 仅在视频播放流中才视为广告的通用转化按钮（防止在商城/我的页面误触） */
-        private val FEED_CTA_REGEX = Regex("""^(?:了解更多|领取福利|查看详情|立即领取|立即体验|立即前往)[>›》]?$""")
+        /** 推荐流信息流广告特征：顶部合规栏、广告创意免责字样、以及明确属于广告的下载/福利/跳转按钮（命中即跳） */
+        val FEED_AD_REGEX = Regex(
+            """版本号[:：]?.{0,24}权限.{0,12}隐私|本素材为广告|广告创意|^(?:立即下载|官方下载|免费下载|点击下载|高速下载|安全下载|下载游戏|立即安装|立即预约|免费获取|跳转微信|跳转淘宝|跳转京东|跳转拼多多|跳转第三方|\d+秒下载|商家推荐|精彩应用|领取福利|领福利|了解更多|立即体验|立即咨询|打开应用|打开[Aa]pp)[>›》]?$"""
+        )
+
+        /** 信息流通用转化按钮（只要不在商城/剧场/个人页且非正片，命中即跳，不设播放器或坐标限制） */
+        private val FEED_CTA_REGEX = Regex("""^(?:查看详情|立即领取|立即前往|立即购买|立即抢购|免费领取|去看看|去领取|去体验|去下载)[>›》]?$""")
 
         /**
          * 商城推广卡片广告的特征文字（「商城好物省心选」）。
@@ -494,6 +500,7 @@ class AdSkipService : AccessibilityService() {
         var topVersionNode = false
         var topPolicyNode = false
         var feedCtaText: String? = null
+        var excludedPage = false
         while (queue.isNotEmpty() && visited < nodeLimit) {
             val node = queue.removeFirst()
             visited++
@@ -577,10 +584,20 @@ class AdSkipService : AccessibilityService() {
                     if (value == "权限" || value == "隐私" || value == "备案") topPolicyNode = true
                 }
             }
-            if (feedCtaText == null &&
-                bounds.top >= frame.top + frame.height() * 0.55f &&
-                bounds.bottom <= frame.bottom - frame.height() * 0.08f
-            ) {
+            if (!excludedPage) {
+                val label = text ?: desc
+                if (label != null && label in EXCLUDED_NAV_TABS &&
+                    bounds.top >= frame.top + frame.height() * 0.84f &&
+                    (node.isSelected || node.parent?.isSelected == true)
+                ) {
+                    excludedPage = true
+                } else if ((text != null && EXCLUDED_PAGE_REGEX.matches(text)) ||
+                    (desc != null && EXCLUDED_PAGE_REGEX.matches(desc))
+                ) {
+                    excludedPage = true
+                }
+            }
+            if (feedCtaText == null) {
                 val cta = listOfNotNull(text, desc).firstOrNull { it.length <= 10 && FEED_CTA_REGEX.matches(it) }
                 if (cta != null) feedCtaText = cta
             }
@@ -600,9 +617,13 @@ class AdSkipService : AccessibilityService() {
             result.promoAd = true
             result.promoAdText = "顶部应用合规栏"
         }
-        if (!result.promoAd && !result.program && feedCtaText != null && layout.hasMediaSurface) {
+        if (!result.promoAd && !result.program && !excludedPage && feedCtaText != null) {
             result.promoAd = true
             result.promoAdText = feedCtaText
+        }
+        if (excludedPage) {
+            result.promoAd = false
+            result.promoAdText = null
         }
         if ((result.countdownSec < 0 || result.chipTimer) && tailBounds != null) {
             val tb = tailBounds
@@ -654,15 +675,15 @@ class AdSkipService : AccessibilityService() {
         return r.top <= frame.top + frame.height() * 0.30f && r.left >= frame.left + frame.width() * 0.50f
     }
 
-    /** 推荐流信息流广告的「广告」标签固定在左下角底栏上方（左 28%、纵向 72%~94%） */
+    /** 推荐流信息流广告的「广告」标签（左下区域，宽松适配不同屏幕比例） */
     private fun isInBottomLeftAdBadge(node: AccessibilityNodeInfo, frame: Rect): Boolean {
         if (frame.width() <= 0 || frame.height() <= 0) return false
         val r = Rect()
         node.getBoundsInScreen(r)
         if (r.isEmpty) return false
-        return r.left <= frame.left + frame.width() * 0.28f &&
-            r.top >= frame.top + frame.height() * 0.72f &&
-            r.bottom <= frame.bottom - frame.height() * 0.05f
+        return r.left <= frame.left + frame.width() * 0.42f &&
+            r.top >= frame.top + frame.height() * 0.60f &&
+            r.bottom <= frame.bottom - frame.height() * 0.04f
     }
 
     // ------------------------------------------------------------------ 广告决策
