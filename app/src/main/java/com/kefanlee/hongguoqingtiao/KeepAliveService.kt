@@ -44,10 +44,16 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
+            // Android 12+/14+ 后台拉起前台服务受限时安全退出，绝不崩溃带掉无障碍服务。
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
     }

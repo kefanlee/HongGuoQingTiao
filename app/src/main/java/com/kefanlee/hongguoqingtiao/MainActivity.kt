@@ -766,45 +766,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 重装/升级后的常见故障：无障碍设置里显示「已开启」，但系统没有把服务重新绑定，
-     * 表现为一切识别停摆而用户毫无察觉。这里先尝试「组件开关」触发系统重连
-     * （不少 ROM 升级后不会自动重绑），4 秒后复查，仍不生效则提示手动开关一次。
+     * 绝不对无障碍服务调用 COMPONENT_ENABLED_STATE_DISABLED（Android 12+/鸿蒙/MIUI 会因此直接清除
+     * 系统无障碍授权，导致用户刚打开返回 App 就被自己弄失效，必须反复开-关-开）。
+     * 仅在返回前台 1.5 秒后仍出现「系统显示已开启但服务未绑定」时轻提示一次。
      */
     private fun checkAccessibilityAlive() {
+        val comp = android.content.ComponentName(this, AdSkipService::class.java)
+        val pm = packageManager
+        // 若旧版本遗留了组件被禁用状态，先静默恢复启用
+        if (runCatching { pm.getComponentEnabledSetting(comp) }.getOrNull() ==
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        ) {
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    comp,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+            }
+        }
         val enabled = Settings.Secure.getString(
             contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         )?.contains(packageName) == true
         if (!enabled || AdSkipService.running.value) return
         if (accessibilityFixTried) return
         accessibilityFixTried = true
-        AdSkipService.appendLogExternal("检测到无障碍已开启但服务未生效，尝试自动重绑…")
-        val comp = android.content.ComponentName(this, AdSkipService::class.java)
-        val pm = packageManager
-        runCatching {
-            pm.setComponentEnabledSetting(
-                comp,
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                android.content.pm.PackageManager.DONT_KILL_APP
-            )
-            Handler(Looper.getMainLooper()).postDelayed({
-                runCatching {
-                    pm.setComponentEnabledSetting(
-                        comp,
-                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                        android.content.pm.PackageManager.DONT_KILL_APP
-                    )
-                }
-            }, 250L)
-        }
         Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
             val stillEnabled = Settings.Secure.getString(
                 contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             )?.contains(packageName) == true
             if (stillEnabled && !AdSkipService.running.value) {
-                AdSkipService.appendLogExternal("自动重绑未生效：请点「无障碍」按钮，把开关关掉再打开一次")
+                AdSkipService.appendLogExternal("无障碍开关已开但系统尚未绑定服务，如未生效请重新开关一次")
                 Toast.makeText(this, R.string.a11y_rebind_failed_hint, Toast.LENGTH_LONG).show()
             }
-        }, 5000L)
+        }, 1500L)
     }
 
     private fun launchCaptureAuth() {

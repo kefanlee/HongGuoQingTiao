@@ -248,13 +248,18 @@ class AdSkipService : AccessibilityService() {
     private val ticker = Runnable {
         scheduledAt = Long.MAX_VALUE
         lastScanAt = SystemClock.elapsedRealtime()
-        try {
+        val active = try {
             scanOnce()
         } catch (e: Exception) {
             appendLog("扫描出错: ${e.message}")
+            false
         }
-        val poll = if (Prefs.isFastSkipEnabled(this)) FAST_POLL_INTERVAL_MS else POLL_INTERVAL_MS
-        scheduleScan(poll)
+        // 仅在亮屏且红果处于前台时保持高频轮询；切出红果或息屏后彻底休眠（0 唤醒、0 耗电），
+        // 防止国产 ROM 省电卫士因后台高频唤醒强制关闭无障碍服务。
+        if (active) {
+            val poll = if (Prefs.isFastSkipEnabled(this)) FAST_POLL_INTERVAL_MS else POLL_INTERVAL_MS
+            scheduleScan(poll)
+        }
     }
 
     private fun scheduleScan(delayMs: Long) {
@@ -326,7 +331,16 @@ class AdSkipService : AccessibilityService() {
 
     // ------------------------------------------------------------------ 扫描
 
-    private fun scanOnce() {
+    /** 返回 true 表示红果正在亮屏前台监测（需维持轮询）；返回 false 表示空闲/切出/息屏（立即休眠）。 */
+    private fun scanOnce(): Boolean {
+        val screenOn = getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        if (!screenOn) {
+            feedbackOverlay.setVisible(this, false)
+            planner.reset()
+            activeFrame = null
+            publishState(State.IDLE, -1)
+            return false
+        }
         val root = rootInActiveWindow
         val pkg = root?.packageName?.toString()
         val targets = Prefs.getTargetPackages(this)
@@ -338,11 +352,11 @@ class AdSkipService : AccessibilityService() {
         lastForegroundPackage = pkg
         feedbackOverlay.setVisible(this, inTarget)
         if (!inTarget || !Prefs.isDisclaimerAccepted(this) || !Prefs.isAutoSwipeEnabled(this)) {
-            // 切换应用、未同意免责声明或暂停时立即丢弃之前累计的确认时间。
+            // 切换应用、未同意免责声明或暂停时立即丢弃之前累计的确认时间，并停止后台轮询。
             planner.reset()
             activeFrame = null
             publishState(State.IDLE, -1)
-            return
+            return false
         }
 
         val found = scanAllWindows(root, pkg)
@@ -351,9 +365,10 @@ class AdSkipService : AccessibilityService() {
         val current = rootInActiveWindow
         if (current?.packageName?.toString() != pkg || current?.windowId != root.windowId) {
             planner.reset()
-            return
+            return false
         }
         handleInTarget(found, SystemClock.elapsedRealtime())
+        return true
     }
 
     private fun maybeCheckUpdateInBackground() {
