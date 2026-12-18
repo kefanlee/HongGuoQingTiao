@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private var displayedCount = -1
     private var displayedTodayCount = -1
     private var lastPillActive: Boolean? = null
+    private var refreshServiceUi: (() -> Unit)? = null
     internal lateinit var updates: UpdateChecker
         private set
 
@@ -192,8 +193,10 @@ class MainActivity : AppCompatActivity() {
 
         fun renderService() {
             val up = AdSkipService.running.value
+            val unbound = !up && isAccessibilityEnabledInSystem()
             val active = up && switchAuto.isChecked
             statusPill.setText(when {
+                unbound -> R.string.status_unbound
                 !up -> R.string.status_off
                 !active -> R.string.status_paused
                 else -> R.string.status_on
@@ -210,6 +213,7 @@ class MainActivity : AppCompatActivity() {
             btnTogglePause.setIconResource(if (active) R.drawable.ic_pause else R.drawable.ic_play)
             btnStopService.isEnabled = up
             primary.setText(when {
+                unbound -> R.string.btn_accessibility_rebind
                 !up -> R.string.btn_accessibility_off
                 !active -> R.string.resume_auto
                 else -> R.string.btn_open_target
@@ -217,6 +221,7 @@ class MainActivity : AppCompatActivity() {
             shortcut.setText(if (up) R.string.btn_accessibility_on else R.string.btn_open_target)
             shortcut.setIconResource(if (up) R.drawable.ic_access else R.drawable.ic_play)
             stateText.text = when {
+                unbound -> getString(R.string.state_unbound)
                 !up -> getString(R.string.state_no_access)
                 !active -> getString(R.string.state_paused)
                 else -> when (AdSkipService.state.value) {
@@ -231,6 +236,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        refreshServiceUi = ::renderService
         findViewById<Button>(R.id.btnHelp).setOnClickListener {
             SheetDialogs.show(
                 context = this,
@@ -708,6 +714,7 @@ class MainActivity : AppCompatActivity() {
         updates.checkOnOpen()
         refreshTargetsText(findViewById(R.id.targetsText))
         refreshCaptureButton(findViewById(R.id.btnCaptureAuth))
+        refreshServiceUi?.invoke()
         checkAccessibilityAlive()
         // 广告拦截：从通知栏停止后同步开关；服务被系统回收则静默重启（已授权时）
         updatingAdBlockSwitch = true
@@ -765,6 +772,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isAccessibilityEnabledInSystem(): Boolean =
+        Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        )?.contains(packageName) == true
+
     /**
      * 绝不对无障碍服务调用 COMPONENT_ENABLED_STATE_DISABLED（Android 12+/鸿蒙/MIUI 会因此直接清除
      * 系统无障碍授权，导致用户刚打开返回 App 就被自己弄失效，必须反复开-关-开）。
@@ -785,18 +797,13 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        val enabled = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        )?.contains(packageName) == true
-        if (!enabled || AdSkipService.running.value) return
+        if (!isAccessibilityEnabledInSystem() || AdSkipService.running.value) return
         if (accessibilityFixTried) return
         accessibilityFixTried = true
         Handler(Looper.getMainLooper()).postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
-            val stillEnabled = Settings.Secure.getString(
-                contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            )?.contains(packageName) == true
-            if (stillEnabled && !AdSkipService.running.value) {
+            refreshServiceUi?.invoke()
+            if (isAccessibilityEnabledInSystem() && !AdSkipService.running.value) {
                 AdSkipService.appendLogExternal("无障碍开关已开但系统尚未绑定服务，如未生效请重新开关一次")
                 Toast.makeText(this, R.string.a11y_rebind_failed_hint, Toast.LENGTH_LONG).show()
             }

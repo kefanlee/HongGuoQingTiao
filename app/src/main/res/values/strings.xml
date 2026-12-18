@@ -6,8 +6,10 @@
 
     <string name="status_on">服务运行中</string>
     <string name="status_off">服务未开启</string>
+    <string name="status_unbound">服务已掉线</string>
     <string name="btn_accessibility_on">服务设置</string>
     <string name="btn_accessibility_off">开启无障碍服务</string>
+    <string name="btn_accessibility_rebind">去重新开关无障碍</string>
     <string name="btn_open_target">打开红果</string>
     <string name="btn_test_swipe">测试上滑</string>
     <string name="switch_hide_recents">从最近任务隐藏</string>
@@ -158,6 +160,7 @@
     <string name="count_title">累计跳过</string>
     <string name="count_unit">次</string>
     <string name="state_no_access">开启无障碍服务后，在红果内自动跳过广告</string>
+    <string name="state_unbound">系统开关仍开着，但服务已掉线（升级或清后台后常见），请关闭再重开一次</string>
     <string name="state_paused">已暂停自动跳过，点击「恢复运行」即可继续</string>
     <string name="quick_controls">快捷开关</string>
     <string name="auto_detail">识别广告与倒计时，自动滑到下一集</string>
